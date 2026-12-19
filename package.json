@@ -1,0 +1,37 @@
+{
+  "name": "winnow-review",
+  "version": "0.0.0",
+  "description": "Filterable PR and diff review",
+  "license": "Apache-2.0",
+  "type": "module",
+  "bin": {
+    "winnow-review": "dist/cli.js"
+  },
+  "scripts": {
+    "dev": "vite",
+    "serve": "tsx src/cli.ts --port 5174 --no-open",
+    "build": "vite build && tsc -p tsconfig.node.json",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.node.json --noEmit"
+  },
+  "dependencies": {
+    "@hono/node-server": "^2.1.13",
+    "@pierre/diffs": "1.7.3",
+    "@pierre/trees": "1.4.0",
+    "hono": "^5.0.3",
+    "picomatch": "^4.0.7",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/picomatch": "^4.0.3",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "tsx": "^4.23.16",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.4",
+    "vitest": "^5.1.2"
+  }
+}

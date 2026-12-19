@@ -1,0 +1,6 @@
+winnow-review
+Copyright 2026 the winnow-review authors
+
+Portions of src/client are adapted from apps/diffshub in
+https://github.com/pierrecomputer/pierre, Copyright 2025 Pierre Computer
+Company, licensed under the Apache License, Version 2.0.
