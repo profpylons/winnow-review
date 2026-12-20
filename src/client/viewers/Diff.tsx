@@ -1,11 +1,10 @@
-// DraftNote is adapted from pierrecomputer/pierre apps/diffshub DraftAnnotation.tsx (Apache-2.0, see NOTICE).
-
 import {
   DEFAULT_THEMES,
   type CodeViewDiffItem,
   type CodeViewLineSelection,
   type CodeViewOptions,
   type DiffLineAnnotation,
+  type FileDiffMetadata,
   type SelectedLineRange,
 } from '@pierre/diffs'
 import {
@@ -15,17 +14,26 @@ import {
   type WorkerInitializationRenderOptions,
 } from '@pierre/diffs/react'
 import DiffsWorker from '@pierre/diffs/worker/worker.js?worker'
-import { useEffect, useMemo, useRef, useState, type Ref } from 'react'
+import { useMemo, useRef, useState, type Ref } from 'react'
+import type { Anchor, Draft, Side, Thread } from '../../core/feedback'
+import { DraftCard, DraftForm, ThreadCard } from '../feedback/Cards'
 import type { Detail } from '../navigators'
 import { Truncate } from '../parts/Truncate'
-import type { ReviewFile } from '../session'
+import type { ReviewFile, Scope } from '../session'
 
-export interface Note {
-  key: number
-  body: string
-  draft: boolean
+// One shape, not a union: CodeView's annotation type distributes over unions.
+export interface Meta {
+  thread?: Thread
+  draft?: Draft
+  form?: Anchor // a new draft, or `draft` being edited
 }
-type Annotation = DiffLineAnnotation<Note> & { file: string }
+
+export interface Feedback {
+  drafts: Draft[]
+  threads: Thread[]
+  save(draft: Draft): void
+  remove(id: string): void
+}
 
 const poolOptions = { workerFactory: () => new DiffsWorker() }
 const highlighterOptions: WorkerInitializationRenderOptions = {
@@ -37,8 +45,10 @@ export interface ViewerProps {
   files: ReviewFile[]
   details: Detail[]
   diffStyle: 'unified' | 'split'
+  scope: Scope
+  feedback: Feedback
   onMark(file: ReviewFile, reviewed: boolean): void
-  ref: Ref<CodeViewHandle<Note, undefined>>
+  ref: Ref<CodeViewHandle<Meta, undefined>>
 }
 
 export function DiffViewer(props: ViewerProps) {
@@ -49,62 +59,80 @@ export function DiffViewer(props: ViewerProps) {
   )
 }
 
-function Viewer({ files, details, diffStyle, onMark, ref }: ViewerProps) {
-  const [notes, setNotes] = useState<Annotation[]>([])
+// CodeView re-renders an item only when its version changes, so the version hashes what the item shows.
+function hash(text: string): number {
+  let h = 5381
+  for (let i = 0; i < text.length; i++) h = (h * 33) ^ text.charCodeAt(i)
+  return h >>> 0
+}
+
+function lineText(diff: FileDiffMetadata, side: Side, line: number): string | undefined {
+  const text = side === 'additions' ? diff.additionLines : diff.deletionLines
+  for (const h of diff.hunks) {
+    const [start, count, index] = side === 'additions' ? [h.additionStart, h.additionCount, h.additionLineIndex] : [h.deletionStart, h.deletionCount, h.deletionLineIndex]
+    if (line >= start && line < start + count) return text[index + line - start]?.replace(/\n$/, '')
+  }
+}
+
+function Viewer({ files, details, diffStyle, scope, feedback, onMark, ref }: ViewerProps) {
   const [selected, setSelected] = useState<CodeViewLineSelection | null>(null)
-  // An item re-renders only when its version changes, so bump it with its annotations.
-  const versions = useRef(new Map<string, number>())
-  const nextKey = useRef(0)
-
-  const change = (touched: string[], next: (prev: Annotation[]) => Annotation[]) => {
-    for (const f of touched) versions.current.set(f, (versions.current.get(f) ?? 0) + 1)
-    setNotes(next)
-    setSelected(null)
-  }
-
-  const addDraft = (range: SelectedLineRange, file: string) => {
-    const side = range.endSide ?? range.side
-    if (!side) return
-    const drafts = notes.filter((n) => n.metadata.draft).map((n) => n.file)
-    const draft: Annotation = { file, side, lineNumber: range.end, metadata: { key: nextKey.current++, body: '', draft: true } }
-    change([...drafts, file], (prev) => [...prev.filter((n) => !n.metadata.draft), draft])
-  }
-  const remove = (a: Annotation) => change([a.file], (prev) => prev.filter((n) => n.metadata.key !== a.metadata.key))
-  const save = (a: Annotation, body: string) =>
-    change([a.file], (prev) => prev.map((n) => (n.metadata.key === a.metadata.key ? { ...n, metadata: { ...n.metadata, body, draft: false } } : n)))
+  const [pending, setPending] = useState<Anchor>()
+  const [editing, setEditing] = useState<string>()
+  const revFor = (side: Side) => (side === 'additions' ? scope.head : scope.base)
 
   const items = useMemo(
     () =>
-      files.map((f): CodeViewDiffItem<Note> => ({
-        id: f.path,
-        type: 'diff',
-        fileDiff: f.diff,
-        annotations: notes.filter((n) => n.file === f.path),
-        collapsed: f.reviewed,
-        version: (versions.current.get(f.path) ?? 0) * 2 + Number(f.reviewed),
-      })),
-    [files, notes],
+      files.map((f): CodeViewDiffItem<Meta> => {
+        const annotations: DiffLineAnnotation<Meta>[] = []
+        for (const thread of feedback.threads) if (thread.path === f.path) annotations.push({ side: thread.side, lineNumber: thread.end, metadata: { thread } })
+        for (const draft of feedback.drafts) {
+          const a = draft.anchor
+          // A draft shows only where its line numbers count: the revision it was written against.
+          if (draft.state !== 'open' || !a || a.path !== f.path || a.rev !== revFor(a.side)) continue
+          annotations.push({ side: a.side, lineNumber: a.end, metadata: draft.id === editing ? { form: a, draft } : { draft } })
+        }
+        if (pending?.path === f.path) annotations.push({ side: pending.side, lineNumber: pending.end, metadata: { form: pending } })
+        return {
+          id: f.path,
+          type: 'diff',
+          fileDiff: f.diff,
+          annotations,
+          collapsed: f.reviewed,
+          version: hash(JSON.stringify([f.reviewed, annotations.map((a) => a.metadata)])),
+        }
+      }),
+    [files, feedback.threads, feedback.drafts, pending, editing, scope.base, scope.head],
   )
 
-  const addDraftRef = useRef(addDraft)
-  addDraftRef.current = addDraft
+  const startDraft = (range: SelectedLineRange, path: string) => {
+    const side = range.endSide ?? range.side
+    if (!side) return
+    // A selection spanning both sides of a split diff anchors on its end line only.
+    const sameSide = (range.side ?? side) === side
+    const [start, end] = sameSide ? [Math.min(range.start, range.end), Math.max(range.start, range.end)] : [range.end, range.end]
+    setEditing(undefined)
+    setPending({ path, side, start, end, rev: revFor(side) })
+  }
+  const startDraftRef = useRef(startDraft)
+  startDraftRef.current = startDraft
   const options = useMemo(
-    (): CodeViewOptions<Note, undefined> => ({
+    (): CodeViewOptions<Meta, undefined> => ({
       diffStyle,
       stickyHeaders: true,
       enableLineSelection: true,
       enableGutterUtility: true,
       lineHoverHighlight: 'number',
       onGutterUtilityClick(range, { item }) {
-        if (item.type === 'diff') addDraftRef.current(range, item.id)
+        if (item.type === 'diff') startDraftRef.current(range, item.id)
       },
     }),
     [diffStyle],
   )
   const byPath = useMemo(() => new Map(files.map((f) => [f.path, f])), [files])
+  const close = () => (setPending(undefined), setEditing(undefined), setSelected(null))
 
   return (
-    <CodeView<Note>
+    <CodeView<Meta>
       ref={ref}
       items={items}
       options={options}
@@ -123,18 +151,27 @@ function Viewer({ files, details, diffStyle, onMark, ref }: ViewerProps) {
         )
       }}
       renderAnnotation={(annotation, _diff, item) => {
-        if (!('side' in annotation)) return null
-        const a = { ...annotation, file: item.id }
-        return a.metadata.draft ? (
-          <DraftNote onCancel={() => remove(a)} onSave={(body) => save(a, body)} />
-        ) : (
-          <div className="note">
-            {a.metadata.body}
-            <div className="actions">
-              <button type="button" onClick={() => remove(a)}>Delete</button>
-            </div>
-          </div>
-        )
+        const meta = annotation.metadata
+        if (meta.thread) return <ThreadCard thread={meta.thread} />
+        if (meta.form)
+          return (
+            <DraftForm
+              anchor={meta.form}
+              draft={meta.draft}
+              onCancel={close}
+              onSave={(kind, body) => {
+                const diff = byPath.get(item.id)!.diff
+                feedback.save(
+                  meta.draft
+                    ? { ...meta.draft, kind, body }
+                    : { id: crypto.randomUUID(), kind, anchor: meta.form!, lineText: lineText(diff, meta.form!.side, meta.form!.start), body, state: 'open' },
+                )
+                close()
+              }}
+            />
+          )
+        const draft = meta.draft!
+        return <DraftCard draft={draft} onEdit={() => (setPending(undefined), setEditing(draft.id))} onDelete={() => feedback.remove(draft.id)} />
       }}
     />
   )
@@ -164,32 +201,5 @@ function Details({ details }: { details: Detail[] }) {
         </section>
       ))}
     </div>
-  )
-}
-
-function DraftNote({ onCancel, onSave }: { onCancel(): void; onSave(body: string): void }) {
-  const [body, setBody] = useState('')
-  const textarea = useRef<HTMLTextAreaElement>(null)
-  useEffect(() => textarea.current?.focus({ preventScroll: true }), [])
-  const save = () => body.trim() && onSave(body.trim())
-
-  return (
-    <form className="note" onSubmit={(e) => { e.preventDefault(); save() }}>
-      <textarea
-        ref={textarea}
-        rows={3}
-        value={body}
-        placeholder="Leave a note"
-        onChange={(e) => setBody(e.currentTarget.value)}
-        onKeyDown={(e) => {
-          if (e.key === 'Escape') onCancel()
-          if (e.key === 'Enter' && e.metaKey) save()
-        }}
-      />
-      <div className="actions">
-        <button type="button" onClick={onCancel}>Cancel</button>
-        <button type="submit" disabled={!body.trim()}>Save</button>
-      </div>
-    </form>
   )
 }

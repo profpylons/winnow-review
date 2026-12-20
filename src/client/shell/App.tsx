@@ -1,14 +1,16 @@
 import type { CodeViewHandle } from '@pierre/diffs/react'
-import { useMemo, useRef } from 'react'
+import { useMemo, useRef, useState } from 'react'
+import type { Draft } from '../../core/feedback'
 import { isShown, type ShowOnly } from '../../core/rules'
 import { NAVIGATORS, type Detail, type NavItem, type Range, type SequenceNavigator } from '../navigators'
 import { Sequence } from '../navigators/Sequence'
 import { Tree } from '../navigators/Tree'
 import { Splitter } from '../parts/Splitter'
 import { Truncate } from '../parts/Truncate'
-import { useChangeSet, useFiles, useMarks, useStoredState, useUrlState, type Scope } from '../session'
+import { FeedbackPanel } from '../feedback/Panel'
+import { useChangeSet, useDrafts, useFiles, useMarks, useStoredState, useThreads, useUrlState, type Scope } from '../session'
 import { strategiesFor } from '../strategies'
-import type { Note } from '../viewers/Diff'
+import type { Feedback, Meta } from '../viewers/Diff'
 import { VIEWERS } from '../viewers'
 
 const fmt = new Intl.NumberFormat()
@@ -34,7 +36,10 @@ export function App() {
   const [panelOpen, setPanelOpen] = useStoredState('panelOpen', true)
   const [panelWidth, setPanelWidth] = useStoredState('panelWidth', 260)
   const [diffStyle, setDiffStyle] = useStoredState<'unified' | 'split'>('diffStyle', 'unified')
-  const viewer = useRef<CodeViewHandle<Note, undefined>>(null)
+  const viewer = useRef<CodeViewHandle<Meta, undefined>>(null)
+  const [drafts, setDrafts, reloadDrafts] = useDrafts(changeSet?.key)
+  const [threadsVersion, setThreadsVersion] = useState(0)
+  const [panel, setPanel] = useState(false)
 
   const strategies = useMemo(() => strategiesFor(changeSet?.strategies ?? []), [changeSet?.strategies])
   const strategy = strategies.find((s) => s.id === strategyId) ?? strategies[0]
@@ -65,9 +70,19 @@ export function App() {
   const files = useFiles(scope, changeSet, marks)
   const shown = useMemo(() => files?.filter((f) => isShown(f.path, showOnly)) ?? [], [files, showOnly])
   const shownPaths = useMemo(() => new Set(shown.map((f) => f.path)), [shown])
+  const threads = useThreads(scope, !!changeSet?.canSubmit, threadsVersion)
+  const feedback: Feedback = useMemo(
+    () => ({
+      drafts,
+      threads,
+      save: (d: Draft) => setDrafts(drafts.some((x) => x.id === d.id) ? drafts.map((x) => (x.id === d.id ? d : x)) : [...drafts, d]),
+      remove: (id: string) => setDrafts(drafts.filter((x) => x.id !== id)),
+    }),
+    [drafts, threads, setDrafts],
+  )
 
   if (error) return <div className="status">Could not load the change set: {error}</div>
-  if (!changeSet || !files || !allFiles) return <div className="status">Loading…</div>
+  if (!changeSet || !files || !allFiles || !scope) return <div className="status">Loading…</div>
 
   const toReview = allFiles.filter((f) => !f.reviewed)
   const linesToReview = toReview.reduce((n, f) => n + f.lines, 0)
@@ -110,7 +125,18 @@ export function App() {
           <span>
             <strong>{allFiles.length - toReview.length}</strong>/{allFiles.length} reviewed
           </span>
+          <span>
+            <strong>{drafts.filter((d) => d.state === 'open').length}</strong> open
+          </span>
+          {changeSet.canSubmit && (
+            <span>
+              <strong>{drafts.filter((d) => d.state === 'submitted').length}</strong> submitted
+            </span>
+          )}
         </span>
+        <button type="button" aria-pressed={panel} onClick={() => setPanel(!panel)}>
+          Feedback
+        </button>
       </header>
       {placed.filter((p) => p.placement === 'timeline').map(sequence)}
       <div className="body">
@@ -161,9 +187,26 @@ export function App() {
               </button>
             </span>
           </div>
-          <Viewer ref={viewer} files={shown} details={details} diffStyle={diffStyle} onMark={(f, reviewed) => setMarks([f], reviewed)} />
+          <Viewer
+            ref={viewer}
+            files={shown}
+            details={details}
+            diffStyle={diffStyle}
+            scope={scope}
+            feedback={feedback}
+            onMark={(f, reviewed) => setMarks([f], reviewed)}
+          />
         </main>
       </div>
+      {panel && (
+        <FeedbackPanel
+          changeSet={changeSet}
+          drafts={drafts}
+          onDrafts={setDrafts}
+          onSubmitted={() => (reloadDrafts(), setThreadsVersion((v) => v + 1))}
+          onClose={() => setPanel(false)}
+        />
+      )}
     </div>
   )
 }

@@ -2,6 +2,7 @@ import { parsePatchFiles, type FileDiffMetadata } from '@pierre/diffs'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ChangeSet, Strategy } from '../core/changeset'
 import { classify, type FileClass } from '../core/classify'
+import type { Draft, Thread } from '../core/feedback'
 import { isReviewed, mark, type Marks } from '../core/marks'
 
 export interface Scope {
@@ -18,7 +19,7 @@ export interface ReviewFile {
   reviewed: boolean
 }
 
-export type Loaded = ChangeSet & { strategies: Strategy[]; version: number }
+export type Loaded = ChangeSet & { strategies: Strategy[]; canSubmit: boolean; version: number }
 
 async function get<T>(url: string, as: 'json' | 'text' = 'json'): Promise<T> {
   const res = await fetch(url)
@@ -33,7 +34,7 @@ export function useChangeSet(): [Loaded | undefined, string | undefined] {
   useEffect(() => {
     let version = 0
     const load = () =>
-      get<ChangeSet & { strategies: Strategy[] }>('/api/changeset').then(
+      get<Omit<Loaded, 'version'>>('/api/changeset').then(
         (cs) => setChangeSet({ ...cs, version: version++ }),
         (e) => setError(e.message),
       )
@@ -116,3 +117,32 @@ export function useStoredState<T>(name: string, initial: T): [T, (value: T) => v
   )
   return [value, set]
 }
+
+export function useDrafts(key: string | undefined): [Draft[], (next: Draft[]) => void, () => void] {
+  const [drafts, setDrafts] = useState<Draft[]>([])
+  const reload = useCallback(() => void get<Draft[]>('/api/drafts').then(setDrafts), [])
+  useEffect(() => {
+    if (key) reload()
+  }, [key, reload])
+  const set = useCallback((next: Draft[]) => {
+    setDrafts(next)
+    void fetch('/api/drafts', { method: 'PUT', body: JSON.stringify(next) })
+  }, [])
+  return [drafts, set, reload]
+}
+
+/** GitHub threads counted for the lines of base..head; `version` refetches after a submit. */
+export function useThreads(scope: Scope | undefined, enabled: boolean, version: number): Thread[] {
+  const [threads, setThreads] = useState<Thread[]>([])
+  useEffect(() => {
+    if (!scope || !enabled) return setThreads([])
+    let live = true
+    get<Thread[]>(`/api/threads?base=${scope.base}&head=${scope.head}`).then((t) => live && setThreads(t), () => live && setThreads([]))
+    return () => {
+      live = false
+    }
+  }, [scope?.base, scope?.head, enabled, version])
+  return threads
+}
+
+export { get }
