@@ -29,6 +29,8 @@ export function Tree({ files, shown, showOnly, onShowOnly, onMark, onOpen }: Pro
     paths,
     gitStatus: statusOf(files, shown),
     initialExpansion: 'open',
+    // Keep the diff's order, so the tree and the review area list files in the same sequence.
+    sort: () => 0,
     composition: { contextMenu: { triggerMode: 'both', buttonVisibility: 'when-needed' } },
     // Otherwise a long name squeezes the ✓ to zero width.
     unsafeCSS: '[data-item-section="decoration"] { flex: none; }',
