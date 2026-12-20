@@ -37,7 +37,7 @@ The browser opens at the review's address, shaped like GitHub's, which you can e
 
 `?s=`, `?r=`, `?f=`, `?only=` and `?q=` after the address keep the strategy, selection, file in view and filter.
 
-Pull requests are fetched into the clone's `.git` (`pull/<n>/head` and the base branch); the working tree is never written. Review marks are kept in `.git/winnow/marks.json`.
+Pull requests are fetched into the clone's `.git` (`pull/<n>/head` and the base branch); the working tree is never written. Review marks and drafts are kept in `.git/winnow/state/` for the whole repository, so they carry across reviews of the same files and commits: across strategies, a pull request and its stack, and the stack after a pull request below merges.
 
 ## Use
 
@@ -47,7 +47,7 @@ Pull requests are fetched into the clone's `.git` (`pull/<n>/head` and the base 
 - **Reviewed**: tick a file, or use a folder's menu (right-click or `…`), to mark it reviewed. Lockfiles and generated files (`.gitattributes` `linguist-generated` and common patterns) start reviewed; untick to read them. A mark lapses when the file changes.
 - **Progress**: the header and the change map under it count what is selected (the whole change in Files, the selected commits or pull requests on the timeline): lines to read (added and removed), files to review and comments, all counting down as you mark files. Each commit or pull request on the timeline shows its own lines still to read, or ✓ when done. Confetti marks each count reaching zero; on opening, a note says what was set aside for you and, after changes, how much needs reading again. Motion is skipped when the system asks for reduced motion.
 - **Showing only**: the filter box (text or a glob such as `**/*.test.ts`) or a folder's "Show only this folder" narrows what is shown without changing the counts.
-- **Feedback**: the + beside a line number (drag across numbers for a range) adds a comment or an agent instruction as a draft. Drafts are kept in `.git/winnow/drafts.json` until you act on them.
+- **Feedback**: the + beside a line number (drag across numbers for a range) adds a comment or an agent instruction as a draft. Drafts are kept until you act on them, and show in every review that holds the commit they are on; notes on committed lines of a branch reappear when you review its pull request.
 - **Feedback panel** (header button): on a pull request, the PR conversation and the batch of drafts. Submit sends every comment as one GitHub review with your summary and verdict; in a stack each comment goes to the pull request that added (or removed) its line, one review per pull request, and the summary and verdict go to the one you opened; a comment made in the commits view is moved to its line at the PR head, and one whose line no longer exists is flagged until you post it as a general comment or discard it. Agent instructions are never posted: "Copy for AI agent" puts them on the clipboard as a prompt with file and line references. Without a pull request the drafts are notes, and all of them can be copied.
 - **Staying current**: reloading the page fetches the pull request again: comments and pushes made on GitHub since appear a moment after the page does. A push goes through the same "changed since your review" note as any other change.
 - **The file in view** is shared by every strategy: scrolling, clicking a file in the tree or on the change map, or picking one in Code → tests or Tests → code makes it current; the tree highlights it, and switching strategy opens on it. It is kept in the address as `f=`.

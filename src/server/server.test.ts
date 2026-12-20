@@ -142,11 +142,44 @@ describe('api', () => {
     expect(saved.head).toBe(git(root, 'rev-parse', 'feature'))
   })
 
-  it('still reads marks saved before the reviewed head was kept', async () => {
+  it('still reads marks and drafts that earlier versions saved per review', async () => {
     const root = repoWithBranch()
-    mkdirSync(join(root, '.git', 'winnow'), { recursive: true })
-    writeFileSync(join(root, '.git', 'winnow', 'reviewed.json'), JSON.stringify({ 'range-main...feature': { 'b.ts': { abc: true } } }))
-    expect((await (await (await app(root)).request('/api/marks')).json()).marks).toEqual({ 'b.ts': { abc: true } })
+    const dir = join(root, '.git', 'winnow')
+    mkdirSync(dir, { recursive: true })
+    const note = { id: 'n', kind: 'agent', body: 'Rename it', state: 'open' }
+    writeFileSync(join(dir, 'reviewed.json'), JSON.stringify({ 'range-main...feature': { 'a.ts': { abc: true } } }))
+    writeFileSync(join(dir, 'marks.json'), JSON.stringify({ 'range-main...feature': { marks: { 'b.ts': { def: true } }, head: 'h' } }))
+    writeFileSync(join(dir, 'drafts.json'), JSON.stringify({ 'range-main...feature': [note] }))
+    const server = await app(root)
+    expect(await (await server.request('/api/marks')).json()).toEqual({ marks: { 'a.ts': { abc: true }, 'b.ts': { def: true } }, head: 'h' })
+    expect((await (await server.request('/api/drafts')).json()).map((d: { id: string }) => d.id)).toEqual(['n'])
+  })
+
+  it('keeps marks and drafts across reviews of the same commits under another key, as when a stacked PR below merges', async () => {
+    const root = repoWithBranch()
+    const feature = git(root, 'rev-parse', 'feature')
+    const server = await app(root)
+    const other = `?review=${encodeURIComponent('/acme/shop/compare/main..feature')}`
+    const onB = { id: 'c', kind: 'agent', anchor: { path: 'b.ts', side: 'additions', start: 1, end: 1, rev: feature }, body: 'Why b?', state: 'open' }
+    const general = { id: 'g', kind: 'agent', body: 'Overall', state: 'open' }
+    await server.request('/api/marks', { method: 'PUT', body: JSON.stringify({ 'b.ts': { abc: true } }) })
+    await server.request('/api/drafts', { method: 'PUT', body: JSON.stringify([onB, general]) })
+    const ids = async (query = '') => (await (await server.request(`/api/drafts${query}`)).json()).map((d: { id: string }) => d.id)
+
+    expect((await (await server.request(`/api/marks${other}`)).json()).marks).toEqual({ 'b.ts': { abc: true } })
+    expect(await ids(other)).toEqual(['c'])
+    await server.request(`/api/drafts${other}`, { method: 'PUT', body: '[]' })
+    expect(await ids()).toEqual(['g'])
+  })
+
+  it('keeps marks another review or tab saved meanwhile, while an unmark still counts', async () => {
+    const server = await app(repoWithBranch())
+    const other = `?review=${encodeURIComponent('/acme/shop/compare/main..feature')}`
+    const save = (marks: unknown, query = '') => server.request(`/api/marks${query}`, { method: 'PUT', body: JSON.stringify(marks) })
+    await save({ 'a.ts': { abc: true } })
+    await save({ 'b.ts': { def: true } }, other)
+    await save({ 'a.ts': { abc: false } }, other)
+    expect((await (await server.request('/api/marks')).json()).marks).toEqual({ 'a.ts': { abc: false }, 'b.ts': { def: true } })
   })
 
   it('refuses revisions that are not commit shas, so nothing reaches git as an option', async () => {

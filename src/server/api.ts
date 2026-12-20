@@ -1,5 +1,4 @@
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
-import { dirname, join } from 'node:path'
+import { join } from 'node:path'
 import { serveStatic } from '@hono/node-server/serve-static'
 import { Hono } from 'hono'
 import { streamSSE } from 'hono/streaming'
@@ -13,6 +12,7 @@ import type { Plugin } from '../plugin.js'
 import { sourceFor } from './config.js'
 import { place, pullRequests, submit, threadsIn, Unplaced } from './feedback.js'
 import type { Repo } from './git.js'
+import { repoState } from './state.js'
 
 interface Options {
   repo: Repo
@@ -43,19 +43,6 @@ const reloadFailed = (e: Error) => console.error(`winnow-review: reload failed: 
 
 // Revisions reach git as arguments, so only full shas and WORKTREE are accepted.
 const isRev = (rev = ''): rev is string => /^[0-9a-f]{40,64}$/.test(rev) || rev === WORKTREE
-
-/** A JSON file in .git/winnow holding one value per change set. */
-function store<T>(file: string, fallback: T) {
-  const all = async (): Promise<Record<string, T>> => JSON.parse(await readFile(file, 'utf8').catch(() => '{}'))
-  return {
-    get: async (key: string) => (await all())[key] ?? fallback,
-    async put(key: string, value: T) {
-      const next = { ...(await all()), [key]: value }
-      await mkdir(dirname(file), { recursive: true })
-      await writeFile(file, JSON.stringify(next))
-    },
-  }
-}
 
 export async function createApp({ repo, plugins, arg, name, clientDir }: Options) {
   const strategies = plugins.flatMap((p) => p.strategies ?? [])
@@ -96,11 +83,7 @@ export async function createApp({ repo, plugins, arg, name, clientDir }: Options
   }
   await open(arg)
 
-  const dir = join(await repo.gitDir(), 'winnow')
-  // Marks keep the head they were last saved against, so a later push can tell what changed since the review.
-  const marks = store<{ marks: Marks; head?: string } | undefined>(join(dir, 'marks.json'), undefined)
-  const earlierMarks = store<Marks>(join(dir, 'reviewed.json'), {})
-  const drafts = store<Draft[]>(join(dir, 'drafts.json'), [])
+  const state = repoState(join(await repo.gitDir(), 'winnow'))
   const host = (r: Review) => hosts.find((h) => h.name === r.changeSet.pullRequest?.host)
   const allThreads = (r: Review) => {
     const h = host(r)
@@ -158,17 +141,10 @@ export async function createApp({ repo, plugins, arg, name, clientDir }: Options
       if (!path || !(await filesOf(r)).includes(path)) return c.text('Not a file of this review', 404)
       return c.text((await repo.readMany(r.changeSet.head, [path])).get(path) ?? '')
     })
-    .get('/api/marks', async (c) => {
-      const { key } = c.get('review').changeSet
-      return c.json((await marks.get(key)) ?? { marks: await earlierMarks.get(key) })
-    })
-    .put('/api/marks', async (c) => {
-      const { key, head } = c.get('review').changeSet
-      await marks.put(key, { marks: await c.req.json<Marks>(), head })
-      return c.body(null, 204)
-    })
-    .get('/api/drafts', async (c) => c.json(await drafts.get(c.get('review').changeSet.key)))
-    .put('/api/drafts', async (c) => (await drafts.put(c.get('review').changeSet.key, await c.req.json()), c.body(null, 204)))
+    .get('/api/marks', async (c) => c.json(await state.marks(c.get('review').changeSet)))
+    .put('/api/marks', async (c) => (await state.saveMarks(c.get('review').changeSet, await c.req.json<Marks>()), c.body(null, 204)))
+    .get('/api/drafts', async (c) => c.json(await state.drafts(c.get('review').changeSet)))
+    .put('/api/drafts', async (c) => (await state.saveDrafts(c.get('review').changeSet, await c.req.json<Draft[]>()), c.body(null, 204)))
     .get('/api/threads', async (c) => {
       const r = c.get('review')
       const { base, head } = c.req.query()
@@ -189,7 +165,7 @@ export async function createApp({ repo, plugins, arg, name, clientDir }: Options
     .get('/api/placements', async (c) => {
       const r = c.get('review')
       if (!host(r)) return c.json({})
-      const open = (await drafts.get(r.changeSet.key)).filter((d) => d.kind === 'comment' && d.state === 'open' && d.anchor)
+      const open = (await state.drafts(r.changeSet)).filter((d) => d.kind === 'comment' && d.state === 'open' && d.anchor)
       const placed = await Promise.all(open.map(async (d) => [d.id, (await place(repo, r.changeSet, d.anchor!)) ?? null] as const))
       return c.json(Object.fromEntries(placed) as Record<string, Placement | null>)
     })
@@ -198,10 +174,10 @@ export async function createApp({ repo, plugins, arg, name, clientDir }: Options
       const h = host(r)
       if (!h) return c.text('This change set has no pull request to review', 400)
       const { verdict, body } = await c.req.json<{ verdict: Verdict; body: string }>()
-      const current = await drafts.get(r.changeSet.key)
+      const current = await state.drafts(r.changeSet)
       try {
         const urls = await submit(repo, r.changeSet, h, current, verdict, body)
-        await drafts.put(r.changeSet.key, current.map((d) => (urls[d.id] ? { ...d, state: 'submitted', url: urls[d.id] } : d)))
+        await state.saveDrafts(r.changeSet, current.map((d) => (urls[d.id] ? { ...d, state: 'submitted', url: urls[d.id] } : d)))
         r.threads = undefined
         r.listeners.forEach((notify) => notify('threads'))
         return c.json({ urls: [...new Set(Object.values(urls))] })
