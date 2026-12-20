@@ -4,7 +4,7 @@ export type FileClass = 'lockfile' | 'generated' | 'test' | 'docs' | 'config' | 
 
 const LOCKFILES = new Set([
   'package-lock.json', 'npm-shrinkwrap.json', 'yarn.lock', 'pnpm-lock.yaml', 'bun.lock', 'bun.lockb',
-  'poetry.lock', 'uv.lock', 'Pipfile.lock', 'Cargo.lock', 'go.sum', 'Gemfile.lock', 'composer.lock',
+  'poetry.lock', 'uv.lock', 'Pipfile.lock', 'Cargo.lock', 'go.sum', 'Gemfile.lock', 'composer.lock', '.terraform.lock.hcl',
 ])
 const KNOWN_GENERATED = [
   '**/*.min.js', '**/*.min.css', '**/*.map', '**/*.pb.go', '**/*_pb2.py', '**/*.generated.*', '**/__snapshots__/**', '**/*.snap',

@@ -32,6 +32,7 @@ describe('classify', () => {
   it('recognises lockfiles at any depth, even inside test folders', () => {
     expect(classify('package-lock.json', [])).toBe('lockfile')
     expect(classify('tests/fixtures/poetry.lock', [])).toBe('lockfile')
+    expect(classify('cloud-automation/deployment/.terraform.lock.hcl', [])).toBe('lockfile')
   })
 
   it('takes generated files from .gitattributes, honouring anchors and ignoring unset attributes', () => {
