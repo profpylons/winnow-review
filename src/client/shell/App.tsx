@@ -1,19 +1,22 @@
 import type { CodeViewHandle } from '@pierre/diffs/react'
 import { useMemo, useRef, useState } from 'react'
 import type { Draft } from '../../core/feedback'
+import { progress } from '../../core/progress'
 import { isShown, type ShowOnly } from '../../core/rules'
 import { NAVIGATORS, type Detail, type NavItem, type Range, type SequenceNavigator } from '../navigators'
 import { Sequence } from '../navigators/Sequence'
 import { Tree } from '../navigators/Tree'
+import { hop } from '../parts/motion'
 import { Splitter } from '../parts/Splitter'
+import { Toasts, useToasts } from '../parts/Toasts'
 import { Truncate } from '../parts/Truncate'
 import { FeedbackPanel } from '../feedback/Panel'
-import { useChangeSet, useDrafts, useFiles, useMarks, useStoredState, useThreads, useUrlState, type Scope } from '../session'
+import { useChangeSet, useDrafts, useFiles, useMarks, useStoredState, useThreads, useUrlState, type ReviewFile, type Scope } from '../session'
 import { strategiesFor } from '../strategies'
 import type { Feedback, Meta } from '../viewers/Diff'
 import { VIEWERS } from '../viewers'
-
-const fmt = new Intl.NumberFormat()
+import { Stats } from './Stats'
+import { useCelebrations } from './useCelebrations'
 
 interface Placed {
   navigator: SequenceNavigator
@@ -28,7 +31,8 @@ const parseRanges = (param: string): Record<string, Range> =>
 
 export function App() {
   const [changeSet, error] = useChangeSet()
-  const [marks, setMarks] = useMarks(changeSet?.key)
+  const [marks, setMarks, marksLoaded] = useMarks(changeSet?.key)
+  const [toasts, toast, dismiss] = useToasts()
   const [strategyId, setStrategyId] = useUrlState('s')
   const [rangeParam, setRangeParam] = useUrlState('r')
   const [folders, setFolders] = useUrlState('only')
@@ -71,6 +75,8 @@ export function App() {
   const shown = useMemo(() => files?.filter((f) => isShown(f.path, showOnly)) ?? [], [files, showOnly])
   const shownPaths = useMemo(() => new Set(shown.map((f) => f.path)), [shown])
   const threads = useThreads(scope, !!changeSet?.canSubmit, threadsVersion)
+  const progressNow = useMemo(() => allFiles && progress(allFiles, marks), [allFiles, marks])
+  useCelebrations(progressNow, marksLoaded, changeSet?.key, toast)
   const feedback: Feedback = useMemo(
     () => ({
       drafts,
@@ -82,10 +88,15 @@ export function App() {
   )
 
   if (error) return <div className="status">Could not load the change set: {error}</div>
-  if (!changeSet || !files || !allFiles || !scope) return <div className="status">Loading…</div>
+  if (!changeSet || !files || !allFiles || !scope || !progressNow) return <div className="status">Loading…</div>
 
-  const toReview = allFiles.filter((f) => !f.reviewed)
-  const linesToReview = toReview.reduce((n, f) => n + f.lines, 0)
+  const markFiles = (marked: ReviewFile[], reviewed: boolean, from?: DOMRect) => {
+    const open = marked.filter((f) => f.reviewed !== reviewed)
+    if (reviewed && from && open.length)
+      hop(from, `+${open.reduce((n, f) => n + f.added, 0)} −${open.reduce((n, f) => n + f.removed, 0)}`)
+    setMarks(marked, reviewed)
+  }
+  const done = 1 - (progressNow.toRead.added + progressNow.toRead.removed) / Math.max(1, progressNow.total.added + progressNow.total.removed)
   const filtered = showOnly.folders.length > 0 || showOnly.query !== ''
   const setRange = (id: string, range: Range) =>
     setRangeParam(Object.entries({ ...parseRanges(rangeParam), [id]: range }).map(([k, [a, b]]) => `${k}:${a}-${b}`).join(','))
@@ -118,26 +129,19 @@ export function App() {
             </button>
           ))}
         </nav>
-        <span className="stats">
-          <span>
-            <strong>{fmt.format(linesToReview)}</strong> lines to review
-          </span>
-          <span>
-            <strong>{allFiles.length - toReview.length}</strong>/{allFiles.length} reviewed
-          </span>
-          <span>
-            <strong>{drafts.filter((d) => d.state === 'open').length}</strong> open
-          </span>
-          {changeSet.canSubmit && (
-            <span>
-              <strong>{drafts.filter((d) => d.state === 'submitted').length}</strong> submitted
-            </span>
-          )}
-        </span>
+        <Stats
+          progress={progressNow}
+          drafts={drafts.filter((d) => d.state === 'open').length}
+          posted={drafts.filter((d) => d.state === 'submitted').length}
+          pullRequest={changeSet.canSubmit}
+        />
         <button type="button" aria-pressed={panel} onClick={() => setPanel(!panel)}>
           Feedback
         </button>
       </header>
+      <div className="progress" role="progressbar" aria-label="Lines read" aria-valuenow={Math.round(done * 100)} aria-valuemin={0} aria-valuemax={100}>
+        <span style={{ width: `${done * 100}%` }} />
+      </div>
       {placed.filter((p) => p.placement === 'timeline').map(sequence)}
       <div className="body">
         {panelOpen && (
@@ -153,7 +157,7 @@ export function App() {
                 shown={shownPaths}
                 showOnly={showOnly}
                 onShowOnly={(s) => (setFolders(s.folders.join(',')), setQuery(s.query))}
-                onMark={setMarks}
+                onMark={markFiles}
                 onOpen={(path) => viewer.current?.scrollTo({ type: 'item', id: path, align: 'start' })}
               />
             </aside>
@@ -194,10 +198,11 @@ export function App() {
             diffStyle={diffStyle}
             scope={scope}
             feedback={feedback}
-            onMark={(f, reviewed) => setMarks([f], reviewed)}
+            onMark={(f, reviewed, from) => markFiles([f], reviewed, from)}
           />
         </main>
       </div>
+      <Toasts toasts={toasts} onDismiss={dismiss} />
       {panel && (
         <FeedbackPanel
           changeSet={changeSet}

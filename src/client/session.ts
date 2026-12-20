@@ -15,7 +15,8 @@ export interface ReviewFile {
   path: string
   blob: string
   cls: FileClass
-  lines: number
+  added: number
+  removed: number
   reviewed: boolean
 }
 
@@ -49,7 +50,6 @@ export function useChangeSet(): [Loaded | undefined, string | undefined] {
 const patches = new Map<string, Promise<FileDiffMetadata[]>>()
 // A deleted file has no new blob, so its old one identifies the content that was reviewed.
 const blobOf = (f: FileDiffMetadata) => (f.newObjectId && !/^0+$/.test(f.newObjectId) ? f.newObjectId : (f.prevObjectId ?? ''))
-const lineCount = (f: FileDiffMetadata) => f.hunks.reduce((n, h) => n + h.additionLines + h.deletionLines, 0)
 
 /** Files changed between scope.base and scope.head, cached per range and change set version. */
 export function useFiles(scope: Scope | undefined, changeSet: Loaded | undefined, marks: Marks): ReviewFile[] | undefined {
@@ -71,24 +71,27 @@ export function useFiles(scope: Scope | undefined, changeSet: Loaded | undefined
       diffs?.map((diff) => {
         const cls = classify(diff.name, changeSet.generated)
         const blob = blobOf(diff)
-        return { diff, path: diff.name, blob, cls, lines: lineCount(diff), reviewed: isReviewed(diff.name, blob, cls, marks) }
+        const added = diff.hunks.reduce((n, h) => n + h.additionLines, 0)
+        const removed = diff.hunks.reduce((n, h) => n + h.deletionLines, 0)
+        return { diff, path: diff.name, blob, cls, added, removed, reviewed: isReviewed(diff.name, blob, cls, marks) }
       }),
     [diffs, changeSet, marks],
   )
 }
 
-export function useMarks(key: string | undefined): [Marks, (files: ReviewFile[], reviewed: boolean) => void] {
+export function useMarks(key: string | undefined): [Marks, (files: ReviewFile[], reviewed: boolean) => void, boolean] {
   const [marks, setMarks] = useState<Marks>({})
+  const [loaded, setLoaded] = useState(false)
   const latest = useRef(marks)
   useEffect(() => {
-    if (key) get<Marks>('/api/marks').then((m) => setMarks((latest.current = m)))
+    if (key) get<Marks>('/api/marks').then((m) => (setMarks((latest.current = m)), setLoaded(true)))
   }, [key])
   const set = useCallback((files: ReviewFile[], reviewed: boolean) => {
     const next = files.reduce((m, f) => mark(m, f.path, f.blob, reviewed), latest.current)
     setMarks((latest.current = next))
     void fetch('/api/marks', { method: 'PUT', body: JSON.stringify(next) })
   }, [])
-  return [marks, set]
+  return [marks, set, loaded]
 }
 
 export function useUrlState(name: string): [string, (value: string) => void] {

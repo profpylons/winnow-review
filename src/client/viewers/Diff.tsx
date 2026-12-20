@@ -47,7 +47,7 @@ export interface ViewerProps {
   diffStyle: 'unified' | 'split'
   scope: Scope
   feedback: Feedback
-  onMark(file: ReviewFile, reviewed: boolean): void
+  onMark(file: ReviewFile, reviewed: boolean, from: DOMRect): void
   ref: Ref<CodeViewHandle<Meta, undefined>>
 }
 
@@ -145,7 +145,7 @@ function Viewer({ files, details, diffStyle, scope, feedback, onMark, ref }: Vie
         return (
           f && (
             <label className="reviewed">
-              <input type="checkbox" checked={f.reviewed} onChange={(e) => onMark(f, e.currentTarget.checked)} /> Reviewed
+              <input type="checkbox" checked={f.reviewed} onChange={(e) => onMark(f, e.currentTarget.checked, e.currentTarget.getBoundingClientRect())} /> Reviewed
             </label>
           )
         )

@@ -12,7 +12,7 @@ interface Props {
   shown: Set<string>
   showOnly: ShowOnly
   onShowOnly(showOnly: ShowOnly): void
-  onMark(files: ReviewFile[], reviewed: boolean): void
+  onMark(files: ReviewFile[], reviewed: boolean, from: DOMRect): void
   onOpen(path: string): void
 }
 
@@ -33,8 +33,12 @@ export function Tree({ files, shown, showOnly, onShowOnly, onMark, onOpen }: Pro
     // Otherwise a long name squeezes the ✓ to zero width.
     unsafeCSS: '[data-item-section="decoration"] { flex: none; }',
     // Read through a ref: the tree keeps the renderer it was created with.
-    renderRowDecoration: ({ item }) =>
-      latest.current.files.find((f) => f.path === item.path)?.reviewed ? { text: '✓', title: 'Reviewed' } : null,
+    renderRowDecoration: ({ item }) => {
+      const { files } = latest.current
+      const dir = `${item.path.replace(/\/$/, '')}/`
+      const inside = item.kind === 'directory' ? files.filter((f) => f.path.startsWith(dir)) : files.filter((f) => f.path === item.path)
+      return inside.length && inside.every((f) => f.reviewed) ? { text: '✓', title: item.kind === 'directory' ? 'Everything inside reviewed' : 'Reviewed' } : null
+    },
     onSelectionChange: (selected) => {
       if (selected.length === 1 && latest.current.files.some((f) => f.path === selected[0])) latest.current.onOpen(selected[0])
     },
@@ -75,7 +79,7 @@ export function Tree({ files, shown, showOnly, onShowOnly, onMark, onOpen }: Pro
           // Portalled: the navigator panel clips overflow.
           return createPortal(
             <div className="menu" data-file-tree-context-menu-root="true" style={{ left: anchorRect.left, top: anchorRect.bottom }}>
-              {menuItem(allReviewed ? `Mark ${noun} not reviewed` : `Mark ${noun} reviewed`, () => onMark(inside, !allReviewed), close)}
+              {menuItem(allReviewed ? `Mark ${noun} not reviewed` : `Mark ${noun} reviewed`, () => onMark(inside, !allReviewed, new DOMRect(anchorRect.left, anchorRect.top, anchorRect.width, anchorRect.height)), close)}
               {item.kind === 'directory' && menuItem('Show only this folder', () => onShowOnly({ ...showOnly, folders: [dir] }), close)}
               {filtered && menuItem('Show all', () => onShowOnly({ folders: [], query: '' }), close)}
             </div>,

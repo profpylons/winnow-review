@@ -24,12 +24,14 @@
     "@hono/node-server": "^2.1.13",
     "@pierre/diffs": "1.7.3",
     "@pierre/trees": "1.4.0",
+    "canvas-confetti": "^1.9.4",
     "hono": "^5.0.3",
     "picomatch": "^4.0.7",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },
   "devDependencies": {
+    "@types/canvas-confetti": "^1.9.0",
     "@types/node": "^26.6.12",
     "@types/picomatch": "^4.0.3",
     "@types/react": "^19.3.4",
