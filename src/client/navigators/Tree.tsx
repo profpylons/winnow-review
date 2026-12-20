@@ -25,6 +25,14 @@ export function Tree({ files, shown, showOnly, onShowOnly, onMark, onOpen }: Pro
   const latest = useRef({ files, onOpen })
   latest.current = { files, onOpen }
 
+  // Read through a ref: the tree keeps the callbacks it was created with.
+  const reviewedRow = (path: string, kind: 'directory' | 'file') => {
+    const { files } = latest.current
+    const dir = `${path.replace(/\/$/, '')}/`
+    const inside = kind === 'directory' ? files.filter((f) => f.path.startsWith(dir)) : files.filter((f) => f.path === path)
+    return inside.length > 0 && inside.every((f) => f.reviewed)
+  }
+
   const { model } = useFileTree({
     paths,
     gitStatus: statusOf(files, shown),
@@ -32,15 +40,14 @@ export function Tree({ files, shown, showOnly, onShowOnly, onMark, onOpen }: Pro
     // Keep the diff's order, so the tree and the review area list files in the same sequence.
     sort: () => 0,
     composition: { contextMenu: { triggerMode: 'both', buttonVisibility: 'when-needed' } },
-    // Otherwise a long name squeezes the ✓ to zero width.
-    unsafeCSS: '[data-item-section="decoration"] { flex: none; }',
-    // Read through a ref: the tree keeps the renderer it was created with.
-    renderRowDecoration: ({ item }) => {
-      const { files } = latest.current
-      const dir = `${item.path.replace(/\/$/, '')}/`
-      const inside = item.kind === 'directory' ? files.filter((f) => f.path.startsWith(dir)) : files.filter((f) => f.path === item.path)
-      return inside.length && inside.every((f) => f.reviewed) ? { text: '✓', title: item.kind === 'directory' ? 'Everything inside reviewed' : 'Reviewed' } : null
-    },
+    // flex: none, or a long name squeezes the tick to zero width.
+    unsafeCSS: `
+      [data-item-section="decoration"] { flex: none; color: var(--muted); font-size: 11px; font-weight: 400; }
+      [data-reviewed] [data-item-section="content"] { color: var(--muted); }
+      [data-reviewed] [data-item-section="content"] > :not([data-item-section="decoration"]) { text-decoration: line-through; }`,
+    getRowAttributes: (row) => (reviewedRow(row.path, row.kind) ? { 'data-reviewed': '' } : null),
+    renderRowDecoration: ({ item }) =>
+      reviewedRow(item.path, item.kind) ? { text: '✓', title: item.kind === 'directory' ? 'Everything inside reviewed' : 'Reviewed' } : null,
     onSelectionChange: (selected) => {
       if (selected.length === 1 && latest.current.files.some((f) => f.path === selected[0])) latest.current.onOpen(selected[0])
     },
