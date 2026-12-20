@@ -1,0 +1,48 @@
+# Architecture
+
+## The model
+
+A review **strategy** combines what a reviewer needs to work through a change:
+
+- **Navigation**: how they move to the part they want to read. Navigators are chained: each sequence navigator narrows the revision range, and the file tree navigates within what is left.
+- **Change review**: the viewer that shows it (Phase 2: the diff viewer, inline or side by side).
+- **Feedback** (Phase 3): comments, agent instructions and suggested changes, anchored to lines.
+
+| Strategy | Navigation | Review |
+|---|---|---|
+| Files | file tree | diff |
+| Commits | commits (timeline, range) → file tree | diff |
+
+Strategies are plain data (`Strategy` in `src/core/changeset.ts`), so a config plugin can add one that recombines existing pieces.
+
+## Layers
+
+| Layer | Where | Extended by |
+|---|---|---|
+| Data providers: diff sources | `src/plugins/`, server | `winnow.config.js` plugins |
+| Review model: classification, review marks, showing only (pure) | `src/core/` | — |
+| Pieces: navigators, viewers | `src/client/navigators/`, `src/client/viewers/` | registries in the repo (`NAVIGATORS`, `VIEWERS`) |
+| Strategies | `src/client/strategies.ts` | built-ins, plus `strategies` from plugins |
+
+A diff source turns the command-line argument into a `ChangeSet`: base, head, commits and generated-file globs. Diffs for any sub-range come from local git (`src/server/git.ts`), so GitHub's size limits don't apply and the working tree can be reviewed before a PR exists.
+
+## Two kinds of narrowing
+
+- **Reviewed** is progress. A mark is stored per path and content (blob), so it lapses when the file changes; lockfiles and generated files start reviewed. Reviewed files collapse and drop out of "lines to review".
+- **Showing only** is a view. It hides files from the viewer and dims them in the tree, but never changes the counts.
+
+## Layout names
+
+- **Navigator panel**: the left column, resizable and fully collapsible.
+- **Timeline**: the strip under the header where a strategy can place a sequence navigator.
+- **Review area**: everything right of the panel; a "Showing only" strip sits at its top when a filter is active.
+- **Details**: commit or PR descriptions at the top of the review area.
+
+## Server API
+
+| Route | |
+|---|---|
+| `GET /api/changeset` | the change set and plugin strategies |
+| `GET /api/diff?base&head` | unified diff; both must be full commit shas or `WORKTREE` |
+| `GET`/`PUT /api/marks` | review marks for this change set |
+| `GET /api/events` | server-sent `change` events when the working tree changes |
