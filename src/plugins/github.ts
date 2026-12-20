@@ -162,4 +162,13 @@ const host: ReviewHost = {
   },
 }
 
+/** owner/repo for review addresses: gh's view of the clone's GitHub repository, else local/<folder>. */
+export async function repoName(repo: Repo): Promise<string> {
+  try {
+    return (await gh<{ nameWithOwner: string }>(repo, 'repo', 'view', '--json', 'nameWithOwner')).nameWithOwner
+  } catch {
+    return `local/${repo.root.split('/').pop()}`
+  }
+}
+
 export const github = (): Plugin => ({ name: 'github', sources: [pullRequest], hosts: [host] })

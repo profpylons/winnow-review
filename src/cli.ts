@@ -6,6 +6,8 @@ import { serve } from '@hono/node-server'
 import { createApp } from './server/api.js'
 import { loadPlugins, sourceFor } from './server/config.js'
 import { Repo } from './server/git.js'
+import { pathFor } from './core/url.js'
+import { repoName } from './plugins/github.js'
 
 const USAGE = `usage: winnow-review [<pr-number> | <base>..<head> | <base>...<head>] [--port n] [--no-open]
   no argument: the working tree against its merge base with the default branch`
@@ -22,16 +24,13 @@ const { values, positionals } = parseArgs({
 try {
   const arg = positionals[0] ?? ''
   const repo = await Repo.open(process.cwd())
-  const plugins = await loadPlugins(repo.root)
-  const source = sourceFor(plugins, arg)
-  if (!source) throw new Error(`Nothing recognises "${arg}".\n${USAGE}`)
-  const strategies = plugins.flatMap((p) => p.strategies ?? [])
+  const [plugins, name] = await Promise.all([loadPlugins(repo.root), repoName(repo)])
+  if (!sourceFor(plugins, arg)) throw new Error(`Nothing recognises "${arg}".\n${USAGE}`)
   const clientDir = fileURLToPath(new URL('../dist/client', import.meta.url))
-  const hosts = plugins.flatMap((p) => p.hosts ?? [])
-  const app = await createApp({ repo, source, arg, strategies, hosts, clientDir })
+  const app = await createApp({ repo, plugins, arg, name, clientDir })
 
   serve({ fetch: app.fetch, port: Number(values.port) }, ({ port }) => {
-    const url = `http://localhost:${port}`
+    const url = `http://localhost:${port}${pathFor(arg, name)}`
     console.log(`winnow-review: ${url}`)
     if (values.open) execFile(process.platform === 'darwin' ? 'open' : 'xdg-open', [url])
   })

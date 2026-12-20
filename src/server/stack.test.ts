@@ -1,10 +1,10 @@
-import { readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { beforeAll, describe, expect, it } from 'vitest'
 import type { Draft } from '../core/feedback'
 import { stackOf } from '../plugins/github'
 import { createApp } from './api'
-import { loadPlugins, sourceFor } from './config'
+import { loadPlugins } from './config'
 import { Repo } from './git'
 import { isolateGit, stack } from './test-fixtures'
 
@@ -19,9 +19,10 @@ const pr3 = pr2.filter((l) => l !== 'line 9') // removes line 10 of PR 3's base
 async function open(n: number) {
   const fixture = stack({ 'a.ts': lines(base) }, [{ 'a.ts': lines(pr1) }, { 'a.ts': lines(pr2) }, { 'a.ts': lines(pr3) }])
   const repo = await Repo.open(fixture.reviewer)
-  const plugins = await loadPlugins(repo.root)
-  const hosts = plugins.flatMap((p) => p.hosts ?? [])
-  const app = await createApp({ repo, source: sourceFor(plugins, `${n}`)!, arg: `${n}`, strategies: [], hosts, clientDir: fixture.reviewer })
+  const clientDir = join(fixture.dir, 'client')
+  mkdirSync(clientDir)
+  writeFileSync(join(clientDir, 'index.html'), '<!doctype html><title>winnow-review</title>')
+  const app = await createApp({ repo, plugins: await loadPlugins(repo.root), arg: `${n}`, name: 'acme/shop', clientDir })
   return { ...fixture, app }
 }
 const review = (dir: string, n: number) => JSON.parse(readFileSync(join(dir, `review-${n}.json`), 'utf8'))
@@ -59,6 +60,29 @@ describe('stacks', () => {
     writeFileSync(join(dir, 'comments-1.json'), JSON.stringify([[comment]]))
     const threads = await (await app.request(`/api/threads?base=${heads[1]}&head=${heads[2]}`)).json()
     expect(threads.map((t: { pr: number; start: number }) => [t.pr, t.start])).toEqual([[1, 4]])
+  })
+})
+
+describe('review addresses', () => {
+  it('opens another review named by the address, beside the one the server started with', async () => {
+    const { app } = await open(2)
+    const other = await (await app.request('/api/changeset?review=/acme/shop/pull/3')).json()
+    const started = await (await app.request('/api/changeset')).json()
+    expect([other.title, started.title]).toEqual(['#3 PR 3', '#2 PR 2'])
+  })
+
+  it('refuses an address for another repository with a message saying so', async () => {
+    const { app } = await open(2)
+    const res = await app.request('/api/changeset?review=/other/repo/pull/3')
+    expect(res.status).toBe(404)
+    expect(await res.text()).toMatch(/reviews acme\/shop, not other\/repo/)
+  })
+
+  it('serves the client at any review address, so it can be typed into the address bar', async () => {
+    const { app } = await open(2)
+    const res = await app.request('/acme/shop/pull/3/files')
+    expect(res.status).toBe(200)
+    expect(await res.text()).toContain('<title>winnow-review</title>')
   })
 })
 

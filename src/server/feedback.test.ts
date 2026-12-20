@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { beforeAll, describe, expect, it } from 'vitest'
 import type { Draft } from '../core/feedback'
 import { createApp } from './api'
-import { loadPlugins, sourceFor } from './config'
+import { loadPlugins } from './config'
 import { Repo } from './git'
 import { isolateGit, pullRequest } from './test-fixtures'
 
@@ -16,9 +16,7 @@ const post = (body: unknown) => ({ method: 'POST', body: JSON.stringify(body) })
 
 async function app(reviewer: string) {
   const repo = await Repo.open(reviewer)
-  const plugins = await loadPlugins(repo.root)
-  const hosts = plugins.flatMap((p) => p.hosts ?? [])
-  return createApp({ repo, source: sourceFor(plugins, '7')!, arg: '7', strategies: [], hosts, clientDir: reviewer })
+  return createApp({ repo, plugins: await loadPlugins(repo.root), arg: '7', name: 'acme/shop', clientDir: reviewer })
 }
 
 const onLine5 = (rev: string, kind: Draft['kind'], body: string, id: string): Draft => ({

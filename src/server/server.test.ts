@@ -88,8 +88,7 @@ describe('config', () => {
 describe('api', () => {
   async function app(root: string) {
     const repo = await Repo.open(root)
-    const source = sourceFor(await loadPlugins(root), 'main...feature')!
-    return createApp({ repo, source, arg: 'main...feature', strategies: [], hosts: [], clientDir: root })
+    return createApp({ repo, plugins: await loadPlugins(root), arg: 'main...feature', name: 'acme/shop', clientDir: root })
   }
 
   it('keeps review marks across a restart', async () => {

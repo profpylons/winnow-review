@@ -3,20 +3,27 @@ import { dirname, join } from 'node:path'
 import { serveStatic } from '@hono/node-server/serve-static'
 import { Hono } from 'hono'
 import { streamSSE } from 'hono/streaming'
-import { WORKTREE, type ChangeSet, type Strategy } from '../core/changeset.js'
+import { WORKTREE, type ChangeSet } from '../core/changeset.js'
 import type { Draft, Placement, Thread, Verdict } from '../core/feedback.js'
 import type { Marks } from '../core/marks.js'
-import type { DiffSource, ReviewHost } from '../plugin.js'
+import { AddressError, argFor } from '../core/url.js'
+import type { Plugin } from '../plugin.js'
+import { sourceFor } from './config.js'
 import { place, pullRequests, submit, threadsIn, Unplaced } from './feedback.js'
 import type { Repo } from './git.js'
 
 interface Options {
   repo: Repo
-  source: DiffSource
-  arg: string
-  strategies: Strategy[]
-  hosts: ReviewHost[]
+  plugins: Plugin[]
+  arg: string // the review the server was started for
+  name: string // owner/repo, as review addresses spell it
   clientDir: string
+}
+
+interface Review {
+  changeSet: ChangeSet
+  listeners: Set<() => void>
+  threads?: Promise<Thread[]>
 }
 
 // Revisions reach git as arguments, so only full shas and WORKTREE are accepted.
@@ -35,93 +42,132 @@ function store<T>(file: string, fallback: T) {
   }
 }
 
-export async function createApp({ repo, source, arg, strategies, hosts, clientDir }: Options) {
-  let changeSet: ChangeSet = await source.load(arg, repo)
-  const listeners = new Set<() => void>()
-  source.watch?.(repo, () =>
-    source.load(arg, repo).then(
-      (next) => {
-        changeSet = next
-        listeners.forEach((notify) => notify())
-      },
-      (e) => console.error(`winnow-review: reload failed: ${e.message}`),
-    ),
-  )
+export async function createApp({ repo, plugins, arg, name, clientDir }: Options) {
+  const strategies = plugins.flatMap((p) => p.strategies ?? [])
+  const hosts = plugins.flatMap((p) => p.hosts ?? [])
+
+  // Reviews load on their first visit and stay; a failed load is retried on the next.
+  const reviews = new Map<string, Promise<Review>>()
+  const open = (arg: string): Promise<Review> => {
+    let review = reviews.get(arg)
+    if (!review) {
+      const source = sourceFor(plugins, arg)
+      if (!source) return Promise.reject(new AddressError(`Nothing recognises "${arg}".`))
+      review = source.load(arg, repo).then((changeSet) => {
+        const r: Review = { changeSet, listeners: new Set() }
+        source.watch?.(repo, () =>
+          source.load(arg, repo).then(
+            (next) => {
+              r.changeSet = next
+              r.listeners.forEach((notify) => notify())
+            },
+            (e) => console.error(`winnow-review: reload failed: ${e.message}`),
+          ),
+        )
+        return r
+      })
+      review.catch(() => reviews.delete(arg))
+      reviews.set(arg, review)
+    }
+    return review
+  }
+  await open(arg)
 
   const dir = join(await repo.gitDir(), 'winnow')
   // Marks keep the head they were last saved against, so a later push can tell what changed since the review.
   const marks = store<{ marks: Marks; head?: string } | undefined>(join(dir, 'marks.json'), undefined)
   const earlierMarks = store<Marks>(join(dir, 'reviewed.json'), {})
   const drafts = store<Draft[]>(join(dir, 'drafts.json'), [])
-  const host = () => hosts.find((h) => h.name === changeSet.pullRequest?.host)
-  let threads: Promise<Thread[]> | undefined
-  const allThreads = () => {
-    const h = host()
+  const host = (r: Review) => hosts.find((h) => h.name === r.changeSet.pullRequest?.host)
+  const allThreads = (r: Review) => {
+    const h = host(r)
     if (!h) return Promise.resolve([])
-    const pr = changeSet.pullRequest!
-    threads ??= Promise.all(
-      pullRequests(changeSet).map(async ({ number }) => (await h.threads({ ...pr, number }, repo)).map((t) => ({ ...t, pr: number }))),
+    const pr = r.changeSet.pullRequest!
+    r.threads ??= Promise.all(
+      pullRequests(r.changeSet).map(async ({ number }) => (await h.threads({ ...pr, number }, repo)).map((t) => ({ ...t, pr: number }))),
     ).then((all) => all.flat())
-    threads.catch(() => (threads = undefined))
-    return threads
+    r.threads.catch(() => (r.threads = undefined))
+    return r.threads
   }
+  const index = serveStatic({ root: clientDir, path: 'index.html', onFound: (_, c) => c.header('Cache-Control', 'no-cache') })
 
-  return new Hono()
-    .onError((e, c) => c.text((e as { stderr?: string }).stderr || e.message, 502))
-    .get('/api/changeset', (c) => c.json({ ...changeSet, strategies, canSubmit: !!host() }))
+  return new Hono<{ Variables: { review: Review } }>()
+    .onError((e, c) => c.text((e as { stderr?: string }).stderr || e.message, e instanceof AddressError ? 404 : 502))
+    .use('/api/*', async (c, next) => {
+      // The client sends its address; without one, the review the server was started for.
+      const address = c.req.query('review')
+      c.set('review', await open(address === undefined ? arg : argFor(address, name)))
+      await next()
+    })
+    .get('/api/changeset', (c) => {
+      const r = c.get('review')
+      return c.json({ ...r.changeSet, strategies, canSubmit: !!host(r) })
+    })
     .get('/api/diff', async (c) => {
       const { base, head } = c.req.query()
       if (!isRev(base) || !isRev(head)) return c.text('base and head must be commit shas', 400)
       return c.text(await repo.diff(base, head))
     })
-    .get('/api/marks', async (c) => c.json((await marks.get(changeSet.key)) ?? { marks: await earlierMarks.get(changeSet.key) }))
-    .put('/api/marks', async (c) => (await marks.put(changeSet.key, { marks: await c.req.json<Marks>(), head: changeSet.head }), c.body(null, 204)))
-    .get('/api/drafts', async (c) => c.json(await drafts.get(changeSet.key)))
-    .put('/api/drafts', async (c) => (await drafts.put(changeSet.key, await c.req.json()), c.body(null, 204)))
+    .get('/api/marks', async (c) => {
+      const { key } = c.get('review').changeSet
+      return c.json((await marks.get(key)) ?? { marks: await earlierMarks.get(key) })
+    })
+    .put('/api/marks', async (c) => {
+      const { key, head } = c.get('review').changeSet
+      await marks.put(key, { marks: await c.req.json<Marks>(), head })
+      return c.body(null, 204)
+    })
+    .get('/api/drafts', async (c) => c.json(await drafts.get(c.get('review').changeSet.key)))
+    .put('/api/drafts', async (c) => (await drafts.put(c.get('review').changeSet.key, await c.req.json()), c.body(null, 204)))
     .get('/api/threads', async (c) => {
+      const r = c.get('review')
       const { base, head } = c.req.query()
       if (!isRev(base) || !isRev(head)) return c.text('base and head must be commit shas', 400)
-      return c.json(await threadsIn(repo, changeSet, await allThreads(), base, head))
+      return c.json(await threadsIn(repo, r.changeSet, await allThreads(r), base, head))
     })
     .get('/api/conversation', async (c) => {
-      const h = host()
-      const pr = changeSet.pullRequest
+      const r = c.get('review')
+      const h = host(r)
+      const pr = r.changeSet.pullRequest
       const posts = async () =>
         h && pr
-          ? (await Promise.all(pullRequests(changeSet).map(async ({ number }) => (await h.conversation({ ...pr, number }, repo)).map((p) => ({ ...p, pr: number }))))).flat()
+          ? (await Promise.all(pullRequests(r.changeSet).map(async ({ number }) => (await h.conversation({ ...pr, number }, repo)).map((p) => ({ ...p, pr: number }))))).flat()
           : []
-      const [all, conversation] = await Promise.all([allThreads(), posts()])
+      const [all, conversation] = await Promise.all([allThreads(r), posts()])
       return c.json({ posts: conversation, outdated: all.filter((t) => t.outdated) })
     })
     .get('/api/placements', async (c) => {
-      if (!host()) return c.json({})
-      const open = (await drafts.get(changeSet.key)).filter((d) => d.kind === 'comment' && d.state === 'open' && d.anchor)
-      const placed = await Promise.all(open.map(async (d) => [d.id, (await place(repo, changeSet, d.anchor!)) ?? null] as const))
+      const r = c.get('review')
+      if (!host(r)) return c.json({})
+      const open = (await drafts.get(r.changeSet.key)).filter((d) => d.kind === 'comment' && d.state === 'open' && d.anchor)
+      const placed = await Promise.all(open.map(async (d) => [d.id, (await place(repo, r.changeSet, d.anchor!)) ?? null] as const))
       return c.json(Object.fromEntries(placed) as Record<string, Placement | null>)
     })
     .post('/api/submit', async (c) => {
-      const h = host()
+      const r = c.get('review')
+      const h = host(r)
       if (!h) return c.text('This change set has no pull request to review', 400)
       const { verdict, body } = await c.req.json<{ verdict: Verdict; body: string }>()
-      const current = await drafts.get(changeSet.key)
+      const current = await drafts.get(r.changeSet.key)
       try {
-        const urls = await submit(repo, changeSet, h, current, verdict, body)
-        await drafts.put(changeSet.key, current.map((d) => (urls[d.id] ? { ...d, state: 'submitted', url: urls[d.id] } : d)))
-        threads = undefined
+        const urls = await submit(repo, r.changeSet, h, current, verdict, body)
+        await drafts.put(r.changeSet.key, current.map((d) => (urls[d.id] ? { ...d, state: 'submitted', url: urls[d.id] } : d)))
+        r.threads = undefined
         return c.json({ urls: [...new Set(Object.values(urls))] })
       } catch (e) {
         if (e instanceof Unplaced) return c.json({ unplaced: e.ids }, 409)
         throw e
       }
     })
-    .get('/api/events', (c) =>
-      streamSSE(c, async (stream) => {
+    .get('/api/events', (c) => {
+      const r = c.get('review')
+      return streamSSE(c, async (stream) => {
         const notify = () => void stream.writeSSE({ event: 'change', data: '' })
-        listeners.add(notify)
+        r.listeners.add(notify)
         await new Promise<void>((done) => stream.onAbort(done))
-        listeners.delete(notify)
-      }),
-    )
+        r.listeners.delete(notify)
+      })
+    })
     .use(
       '/*',
       serveStatic({
@@ -132,4 +178,6 @@ export async function createApp({ repo, source, arg, strategies, hosts, clientDi
         },
       }),
     )
+    // Every other path is a review address, which the client reads.
+    .get('*', index)
 }
