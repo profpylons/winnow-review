@@ -1,6 +1,6 @@
 {
   "name": "winnow-review",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "Filterable PR and diff review",
   "license": "Apache-2.0",
   "repository": {

@@ -10,10 +10,10 @@ Review a pull request, a branch or any commit range locally, with the parts that
 ## Install
 
 ```sh
-npm install -g github:profpylons/winnow-review    # run the same again to update
+npm install -g winnow-review    # run the same again to update
 ```
 
-The install builds it, so the first one takes a minute. To try it without installing, use `npx github:profpylons/winnow-review` in place of `winnow-review` below.
+To try it without installing, use `npx winnow-review` in place of `winnow-review` below.
 
 ## Run
 
@@ -58,7 +58,6 @@ An optional `winnow.config.js` at the repository root adds plugins; see [docs/pl
 
 ## Troubleshooting
 
-- `npm warn install-scripts … winnow-review (prepare: npm run build)` while installing: harmless; that script builds winnow-review as it installs.
 - `No git remote points at owner/repo`: add a remote for the PR's repository.
 - `No default branch found`: run with an explicit range, such as `main...HEAD`.
 - `This server reviews owner/a, not owner/b`: each server reviews the clone it runs in; start one in a clone of the other repository.
@@ -73,5 +72,7 @@ npm run dev        # in winnow-review: client with hot reload, proxying /api to 
 npm test
 npm run typecheck
 ```
+
+To release, bump the version in a pull request (`npm version minor --no-git-tag-version`); merging it publishes to npm.
 
 How it fits together: [docs/architecture.md](docs/architecture.md).
