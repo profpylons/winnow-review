@@ -1,3 +1,5 @@
+import { mkdirSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { parsePatchFiles } from '@pierre/diffs'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { classify } from '../core/classify'
@@ -94,7 +96,16 @@ describe('api', () => {
     const root = repoWithBranch()
     const marks = { 'b.ts': { abc: true } }
     await (await app(root)).request('/api/marks', { method: 'PUT', body: JSON.stringify(marks) })
-    expect(await (await (await app(root)).request('/api/marks')).json()).toEqual(marks)
+    const saved = await (await (await app(root)).request('/api/marks')).json()
+    expect(saved.marks).toEqual(marks)
+    expect(saved.head).toBe(git(root, 'rev-parse', 'feature'))
+  })
+
+  it('still reads marks saved before the reviewed head was kept', async () => {
+    const root = repoWithBranch()
+    mkdirSync(join(root, '.git', 'winnow'), { recursive: true })
+    writeFileSync(join(root, '.git', 'winnow', 'reviewed.json'), JSON.stringify({ 'range-main...feature': { 'b.ts': { abc: true } } }))
+    expect((await (await (await app(root)).request('/api/marks')).json()).marks).toEqual({ 'b.ts': { abc: true } })
   })
 
   it('refuses revisions that are not commit shas, so nothing reaches git as an option', async () => {

@@ -5,8 +5,9 @@ import { Hono } from 'hono'
 import { streamSSE } from 'hono/streaming'
 import { WORKTREE, type ChangeSet, type Strategy } from '../core/changeset.js'
 import type { Draft, Placement, Thread, Verdict } from '../core/feedback.js'
+import type { Marks } from '../core/marks.js'
 import type { DiffSource, ReviewHost } from '../plugin.js'
-import { place, submit, threadsIn, Unplaced } from './feedback.js'
+import { place, pullRequests, submit, threadsIn, Unplaced } from './feedback.js'
 import type { Repo } from './git.js'
 
 interface Options {
@@ -48,14 +49,19 @@ export async function createApp({ repo, source, arg, strategies, hosts, clientDi
   )
 
   const dir = join(await repo.gitDir(), 'winnow')
-  const marks = store(join(dir, 'reviewed.json'), {})
+  // Marks keep the head they were last saved against, so a later push can tell what changed since the review.
+  const marks = store<{ marks: Marks; head?: string } | undefined>(join(dir, 'marks.json'), undefined)
+  const earlierMarks = store<Marks>(join(dir, 'reviewed.json'), {})
   const drafts = store<Draft[]>(join(dir, 'drafts.json'), [])
   const host = () => hosts.find((h) => h.name === changeSet.pullRequest?.host)
   let threads: Promise<Thread[]> | undefined
   const allThreads = () => {
     const h = host()
     if (!h) return Promise.resolve([])
-    threads ??= h.threads(changeSet.pullRequest!, repo)
+    const pr = changeSet.pullRequest!
+    threads ??= Promise.all(
+      pullRequests(changeSet).map(async ({ number }) => (await h.threads({ ...pr, number }, repo)).map((t) => ({ ...t, pr: number }))),
+    ).then((all) => all.flat())
     threads.catch(() => (threads = undefined))
     return threads
   }
@@ -68,8 +74,8 @@ export async function createApp({ repo, source, arg, strategies, hosts, clientDi
       if (!isRev(base) || !isRev(head)) return c.text('base and head must be commit shas', 400)
       return c.text(await repo.diff(base, head))
     })
-    .get('/api/marks', async (c) => c.json(await marks.get(changeSet.key)))
-    .put('/api/marks', async (c) => (await marks.put(changeSet.key, await c.req.json()), c.body(null, 204)))
+    .get('/api/marks', async (c) => c.json((await marks.get(changeSet.key)) ?? { marks: await earlierMarks.get(changeSet.key) }))
+    .put('/api/marks', async (c) => (await marks.put(changeSet.key, { marks: await c.req.json<Marks>(), head: changeSet.head }), c.body(null, 204)))
     .get('/api/drafts', async (c) => c.json(await drafts.get(changeSet.key)))
     .put('/api/drafts', async (c) => (await drafts.put(changeSet.key, await c.req.json()), c.body(null, 204)))
     .get('/api/threads', async (c) => {
@@ -79,8 +85,13 @@ export async function createApp({ repo, source, arg, strategies, hosts, clientDi
     })
     .get('/api/conversation', async (c) => {
       const h = host()
-      const [posts, all] = await Promise.all([h ? h.conversation(changeSet.pullRequest!, repo) : [], allThreads()])
-      return c.json({ posts, outdated: all.filter((t) => t.outdated) })
+      const pr = changeSet.pullRequest
+      const posts = async () =>
+        h && pr
+          ? (await Promise.all(pullRequests(changeSet).map(async ({ number }) => (await h.conversation({ ...pr, number }, repo)).map((p) => ({ ...p, pr: number }))))).flat()
+          : []
+      const [all, conversation] = await Promise.all([allThreads(), posts()])
+      return c.json({ posts: conversation, outdated: all.filter((t) => t.outdated) })
     })
     .get('/api/placements', async (c) => {
       if (!host()) return c.json({})
@@ -94,10 +105,10 @@ export async function createApp({ repo, source, arg, strategies, hosts, clientDi
       const { verdict, body } = await c.req.json<{ verdict: Verdict; body: string }>()
       const current = await drafts.get(changeSet.key)
       try {
-        const { url, ids } = await submit(repo, changeSet, h, current, verdict, body)
-        await drafts.put(changeSet.key, current.map((d) => (ids.includes(d.id) ? { ...d, state: 'submitted', url } : d)))
+        const urls = await submit(repo, changeSet, h, current, verdict, body)
+        await drafts.put(changeSet.key, current.map((d) => (urls[d.id] ? { ...d, state: 'submitted', url: urls[d.id] } : d)))
         threads = undefined
-        return c.json({ url })
+        return c.json({ urls: [...new Set(Object.values(urls))] })
       } catch (e) {
         if (e instanceof Unplaced) return c.json({ unplaced: e.ids }, 409)
         throw e

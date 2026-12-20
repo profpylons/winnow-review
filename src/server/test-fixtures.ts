@@ -31,22 +31,48 @@ export function commit(root: string, message: string, files: Record<string, stri
   return git(root, 'rev-parse', 'HEAD')
 }
 
-/**
- * PR #7 on acme/shop: `commits` pushed to refs/pull/7/head, then a later commit on main.
- * `reviewer` is a clone made before the PR existed. A fake `gh` on PATH answers PR queries,
- * serves `dir/comments.json` as the PR's review comments, and saves a posted review to `dir/review.json`.
- */
-export function pullRequest(base: Record<string, string>, commits: Record<string, string>[]) {
+function origin() {
   const dir = tmp()
-  const origin = join(dir, 'acme', 'shop.git')
-  mkdirSync(origin, { recursive: true })
-  git(origin, 'init', '-q', '--bare', '-b', 'main')
+  const bare = join(dir, 'acme', 'shop.git')
+  mkdirSync(bare, { recursive: true })
+  git(bare, 'init', '-q', '--bare', '-b', 'main')
   const author = join(dir, 'author')
-  git(dir, 'clone', '-q', origin, author)
+  git(dir, 'clone', '-q', bare, author)
+  return { dir, author }
+}
+
+/**
+ * A fake `gh` on PATH for acme/shop. It answers `pr view N` from dir/pr-N.json and the open pull request list from
+ * dir/open.json, serves dir/comments-N.json as review comments, and saves a review posted to PR N in dir/review-N.json.
+ */
+function fakeGh(dir: string) {
+  const bin = join(dir, 'bin')
+  mkdirSync(bin)
+  writeFileSync(
+    join(bin, 'gh'),
+    `#!/bin/sh
+D="${dir}"
+case "$*" in
+  "pr view"*) cat "$D/pr-$3.json" ;;
+  "repo view"*) echo '{"nameWithOwner":"acme/shop"}' ;;
+  *"--method POST"*) n=$(echo "$*" | sed -E 's#.*/pulls/([0-9]+)/reviews.*#\\1#'); cat > "$D/review-$n.json"; echo "{\\"html_url\\":\\"https://github.example/pull/$n/review\\"}" ;;
+  *"pulls?state=open"*) cat "$D/open.json" 2>/dev/null || echo '[[]]' ;;
+  *"/comments") n=$(echo "$*" | sed -E 's#.*/pulls/([0-9]+)/comments#\\1#'); cat "$D/comments-$n.json" 2>/dev/null || echo '[[]]' ;;
+  *) echo '[[]]' ;;
+esac
+`,
+  )
+  chmodSync(join(bin, 'gh'), 0o755)
+  process.env.PATH = `${bin}:${process.env.PATH}`
+}
+
+/** PR #7 on acme/shop: `commits` on refs/pull/7/head, then a later commit on main; `reviewer` cloned before the PR. */
+export function pullRequest(base: Record<string, string>, commits: Record<string, string>[]) {
+  const { dir, author } = origin()
   commit(author, 'base', base)
   git(author, 'push', '-q', 'origin', 'HEAD:main')
   const reviewer = join(dir, 'reviewer')
-  git(dir, 'clone', '-q', origin, reviewer)
+  git(dir, 'clone', '-q', join(dir, 'acme', 'shop.git'), reviewer)
 
   git(author, 'checkout', '-q', '-b', 'pr')
   const shas = commits.map((files, i) => commit(author, `commit ${i + 1}`, files))
@@ -55,22 +81,37 @@ export function pullRequest(base: Record<string, string>, commits: Record<string
   const mainTip = commit(author, 'later on main', { 'later.ts': 'x\n' })
   git(author, 'push', '-q', 'origin', 'HEAD:main')
 
-  const bin = join(dir, 'bin')
-  mkdirSync(bin)
-  const pr = JSON.stringify({ title: 'Add tax', baseRefName: 'main', baseRefOid: mainTip, headRefOid: shas.at(-1) })
-  writeFileSync(
-    join(bin, 'gh'),
-    `#!/bin/sh
-case "$*" in
-  "pr view"*) echo '${pr}' ;;
-  "repo view"*) echo '{"nameWithOwner":"acme/shop"}' ;;
-  *"--method POST"*) cat > "${dir}/review.json"; echo '{"html_url":"https://github.example/review/1"}' ;;
-  *"/pulls/7/comments") cat "${dir}/comments.json" 2>/dev/null || echo '[[]]' ;;
-  *) echo '[[]]' ;;
-esac
-`,
-  )
-  chmodSync(join(bin, 'gh'), 0o755)
-  process.env.PATH = `${bin}:${process.env.PATH}`
+  writeFileSync(join(dir, 'pr-7.json'), JSON.stringify({ title: 'Add tax', baseRefName: 'main', baseRefOid: mainTip, headRefOid: shas.at(-1) }))
+  fakeGh(dir)
   return { dir, reviewer, commits: shas }
+}
+
+/** A stack of PRs #1..#n on acme/shop, one commit each, each PR's branch based on the previous one's. */
+export function stack(base: Record<string, string>, prs: Record<string, string>[]) {
+  const { dir, author } = origin()
+  const mainTip = commit(author, 'base', base)
+  git(author, 'push', '-q', 'origin', 'HEAD:main')
+  const reviewer = join(dir, 'reviewer')
+  git(dir, 'clone', '-q', join(dir, 'acme', 'shop.git'), reviewer)
+
+  const heads = prs.map((files, i) => {
+    git(author, 'checkout', '-q', '-b', `pr${i + 1}`)
+    const sha = commit(author, `PR ${i + 1}`, files)
+    git(author, 'push', '-q', 'origin', `HEAD:refs/pull/${i + 1}/head`, `HEAD:pr${i + 1}`)
+    return sha
+  })
+  const open = heads.map((sha, i) => ({
+    number: i + 1,
+    title: `PR ${i + 1}`,
+    html_url: `https://github.example/pull/${i + 1}`,
+    body_html: `<p>About PR ${i + 1}</p>`,
+    body_text: `About PR ${i + 1}`,
+    head: { ref: `pr${i + 1}`, sha, repo: { full_name: 'acme/shop' } },
+    base: { ref: i ? `pr${i}` : 'main', sha: i ? heads[i - 1] : mainTip },
+  }))
+  writeFileSync(join(dir, 'open.json'), JSON.stringify([open]))
+  for (const p of open)
+    writeFileSync(join(dir, `pr-${p.number}.json`), JSON.stringify({ title: p.title, baseRefName: p.base.ref, baseRefOid: p.base.sha, headRefOid: p.head.sha }))
+  fakeGh(dir)
+  return { dir, reviewer, heads, mainTip }
 }

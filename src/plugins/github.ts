@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process'
+import type { StackPR } from '../core/changeset.js'
 import type { Post, Thread } from '../core/feedback.js'
 import type { DiffSource, Plugin, Repo, ReviewHost } from '../plugin.js'
 import { changeSet } from './git.js'
@@ -21,20 +22,64 @@ interface PullRequest {
   headRefOid: string
 }
 
+interface OpenPR {
+  number: number
+  title: string
+  html_url: string
+  body_html?: string | null
+  body_text?: string | null
+  head: { ref: string; sha: string; repo: { full_name: string } | null }
+  base: { ref: string; sha: string }
+}
+
+/** The stack `n` belongs to, bottom first: open pull requests chained by base branch → head branch. Empty when alone. */
+export function stackOf(open: OpenPR[], n: number, repo: string): OpenPR[] {
+  const own = open.filter((p) => p.head.repo?.full_name === repo)
+  const self = own.find((p) => p.number === n)
+  if (!self) return []
+  const stack = [self]
+  for (let p = own.find((x) => x.head.ref === self.base.ref); p && !stack.includes(p); p = own.find((x) => x.head.ref === p!.base.ref)) stack.unshift(p)
+  // Climb while exactly one pull request builds on the top; a fork in the stack has no single next step.
+  for (let children = own.filter((x) => x.base.ref === self.head.ref); children.length === 1 && !stack.includes(children[0]); ) {
+    stack.push(children[0])
+    const top = children[0]
+    children = own.filter((x) => x.base.ref === top.head.ref)
+  }
+  return stack.length > 1 ? stack : []
+}
+
 const pullRequest: DiffSource = {
   name: 'github',
   accepts: (arg) => /^#?\d+$/.test(arg),
   async load(arg, repo) {
-    const n = arg.replace('#', '')
+    const n = +arg.replace('#', '')
     const [pr, { nameWithOwner }] = await Promise.all([
-      gh<PullRequest>(repo, 'pr', 'view', n, '--json', 'title,baseRefName,baseRefOid,headRefOid'),
+      gh<PullRequest>(repo, 'pr', 'view', `${n}`, '--json', 'title,baseRefName,baseRefOid,headRefOid'),
       gh<{ nameWithOwner: string }>(repo, 'repo', 'view', '--json', 'nameWithOwner'),
     ])
-    await repo.git('fetch', '--no-tags', '--quiet', await repo.remoteFor(nameWithOwner), `pull/${n}/head`, pr.baseRefName)
-    // GitHub diffs a PR from the merge base, not from the base branch's tip.
-    const base = await repo.mergeBase(pr.baseRefOid, pr.headRefOid)
-    const cs = await changeSet(repo, `pr-${n}`, `#${n} ${pr.title}`, base, pr.headRefOid)
-    return { ...cs, pullRequest: { host: 'github', repo: nameWithOwner, number: +n } }
+    const stack = stackOf(await pages<OpenPR>(repo, `repos/${nameWithOwner}/pulls?state=open&per_page=100`), n, nameWithOwner)
+    const heads = stack.length ? stack.map((p) => `pull/${p.number}/head`) : [`pull/${n}/head`]
+    await repo.git('fetch', '--no-tags', '--quiet', await repo.remoteFor(nameWithOwner), ...heads, stack[0]?.base.ref ?? pr.baseRefName)
+    const pullRequest = { host: 'github', repo: nameWithOwner, number: n }
+    if (!stack.length) {
+      // GitHub diffs a PR from the merge base, not from the base branch's tip.
+      const base = await repo.mergeBase(pr.baseRefOid, pr.headRefOid)
+      return { ...(await changeSet(repo, `pr-${n}`, `#${n} ${pr.title}`, base, pr.headRefOid)), pullRequest }
+    }
+    const members: StackPR[] = await Promise.all(
+      stack.map(async (p) => ({
+        number: p.number,
+        title: p.title,
+        branch: p.head.ref,
+        base: await repo.mergeBase(p.base.sha, p.head.sha),
+        head: p.head.sha,
+        url: p.html_url,
+        text: p.body_text ?? '',
+        html: p.body_html ?? '',
+      })),
+    )
+    const cs = await changeSet(repo, `stack-${stack[0].number}`, `#${n} ${pr.title}`, members[0].base, members.at(-1)!.head)
+    return { ...cs, pullRequest, stack: members }
   },
 }
 

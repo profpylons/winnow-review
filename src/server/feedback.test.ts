@@ -42,7 +42,7 @@ describe('submitting a review', () => {
     await server.request('/api/drafts', put(drafts))
 
     expect((await server.request('/api/submit', post({ verdict: 'approve', body: 'LGTM' }))).status).toBe(200)
-    const review = JSON.parse(readFileSync(join(dir, 'review.json'), 'utf8'))
+    const review = JSON.parse(readFileSync(join(dir, 'review-7.json'), 'utf8'))
     expect(review).toEqual({
       commit_id: commits[1],
       event: 'APPROVE',
@@ -61,7 +61,7 @@ describe('submitting a review', () => {
     const res = await server.request('/api/submit', post({ verdict: 'comment', body: '' }))
     expect(res.status).toBe(409)
     expect(await res.json()).toEqual({ unplaced: ['c'] })
-    expect(existsSync(join(dir, 'review.json'))).toBe(false)
+    expect(existsSync(join(dir, 'review-7.json'))).toBe(false)
   })
 })
 
@@ -69,7 +69,7 @@ describe('threads', () => {
   it('shows a thread from the PR head on its line in an earlier commit', async () => {
     const { dir, reviewer, commits } = pullRequest({ 'a.ts': ten }, [{ 'a.ts': changed }, { 'a.ts': `x\ny\nz\n${changed}` }])
     const comment = { id: 1, path: 'a.ts', side: 'RIGHT', line: 8, start_line: null, original_line: 8, body_html: '<p>Why?</p>', user: { login: 'maria' }, created_at: '2026-12-01T00:00:00Z', html_url: 'u' }
-    writeFileSync(join(dir, 'comments.json'), JSON.stringify([[comment]]))
+    writeFileSync(join(dir, 'comments-7.json'), JSON.stringify([[comment]]))
     const server = await app(reviewer)
     const { base } = await (await server.request('/api/changeset')).json()
 
