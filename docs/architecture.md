@@ -29,6 +29,7 @@ A diff source turns the command-line argument into a `ChangeSet`: base, head, co
 ## Two kinds of narrowing
 
 - **Reviewed** is progress. A mark is stored per path and content (blob), so it lapses when the file changes; lockfiles and generated files start reviewed. Reviewed files collapse and drop out of "lines to review".
+- Counts come from `progress()` (`src/core/progress.ts`): lines and files still to read, plus what was set aside by pre-marks, reopened by changes, and kept.
 - **Showing only** is a view. It hides files from the viewer and dims them in the tree, but never changes the counts.
 
 ## Feedback
