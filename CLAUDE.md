@@ -28,3 +28,7 @@ These rules cover comments in code. File headers for attribution, licence, copyr
 - `README.md` is for users: install, run, troubleshooting.
 - `docs/plugins.md` is for integrators: how to write and load a plugin, with one worked example per plugin interface.
 - A change to the CLI, config or plugin interfaces updates the matching doc in the same change.
+
+## UI
+
+- Text that can be cut off shows its full text on hover, and keeps it in the page for screen readers. Use `Truncate` (`src/client/parts/Truncate.tsx`); never shorten text in code.
