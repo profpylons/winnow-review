@@ -6,6 +6,8 @@ import { streamSSE } from 'hono/streaming'
 import { WORKTREE, type ChangeSet } from '../core/changeset.js'
 import type { Draft, Placement, Thread, Verdict } from '../core/feedback.js'
 import type { Marks } from '../core/marks.js'
+import { classify } from '../core/classify.js'
+import { pairTests, type Pairing } from '../core/pairing.js'
 import { AddressError, argFor } from '../core/url.js'
 import type { Plugin } from '../plugin.js'
 import { sourceFor } from './config.js'
@@ -24,6 +26,14 @@ interface Review {
   changeSet: ChangeSet
   listeners: Set<() => void>
   threads?: Promise<Thread[]>
+  files?: Promise<string[]> // every file at head
+  pairs?: Promise<Pairs>
+}
+
+interface Pairs {
+  pairs: Pairing[]
+  sources: string[] // changed files a language reads as source
+  tests: string[] // changed files a language reads as tests
 }
 
 // Revisions reach git as arguments, so only full shas and WORKTREE are accepted.
@@ -45,6 +55,7 @@ function store<T>(file: string, fallback: T) {
 export async function createApp({ repo, plugins, arg, name, clientDir }: Options) {
   const strategies = plugins.flatMap((p) => p.strategies ?? [])
   const hosts = plugins.flatMap((p) => p.hosts ?? [])
+  const languages = plugins.flatMap((p) => p.languages ?? [])
 
   // Reviews load on their first visit and stay; a failed load is retried on the next.
   const reviews = new Map<string, Promise<Review>>()
@@ -59,6 +70,7 @@ export async function createApp({ repo, plugins, arg, name, clientDir }: Options
           source.load(arg, repo).then(
             (next) => {
               r.changeSet = next
+              r.files = r.pairs = undefined
               r.listeners.forEach((notify) => notify())
             },
             (e) => console.error(`winnow-review: reload failed: ${e.message}`),
@@ -89,6 +101,22 @@ export async function createApp({ repo, plugins, arg, name, clientDir }: Options
     r.threads.catch(() => (r.threads = undefined))
     return r.threads
   }
+  const filesOf = (r: Review) => (r.files ??= repo.files(r.changeSet.head))
+  // Pairs cover every test at head, so a changed file's existing tests are found too.
+  const pairsOf = (r: Review) =>
+    (r.pairs ??= (async () => {
+      const { base, head } = r.changeSet
+      const [files, changed] = await Promise.all([filesOf(r), repo.changedFiles(base, head)])
+      const language = (p: string) => languages.find((l) => l.matches(p))
+      const present = new Set(files)
+      const text = await repo.readMany(head, files.filter((p) => language(p)?.isTest(p) || language(p)?.isSupport?.(p)))
+      return {
+        pairs: pairTests(languages, files, (p) => text.get(p)),
+        // Tooling and test helpers are not sources that need tests.
+        sources: changed.filter((p) => present.has(p) && language(p) && !language(p)!.isTest(p) && !language(p)!.isSupport?.(p) && classify(p, r.changeSet.generated) === 'source'),
+        tests: changed.filter((p) => present.has(p) && language(p)?.isTest(p)),
+      }
+    })())
   const index = serveStatic({ root: clientDir, path: 'index.html', onFound: (_, c) => c.header('Cache-Control', 'no-cache') })
 
   return new Hono<{ Variables: { review: Review } }>()
@@ -107,6 +135,14 @@ export async function createApp({ repo, plugins, arg, name, clientDir }: Options
       const { base, head } = c.req.query()
       if (!isRev(base) || !isRev(head)) return c.text('base and head must be commit shas', 400)
       return c.text(await repo.diff(base, head))
+    })
+    .get('/api/pairs', async (c) => c.json(await pairsOf(c.get('review'))))
+    .get('/api/file', async (c) => {
+      const r = c.get('review')
+      const { path } = c.req.query()
+      // Only files of the review's head: a path from the client never reaches git or the filesystem unchecked.
+      if (!path || !(await filesOf(r)).includes(path)) return c.text('Not a file of this review', 404)
+      return c.text((await repo.readMany(r.changeSet.head, [path])).get(path) ?? '')
     })
     .get('/api/marks', async (c) => {
       const { key } = c.get('review').changeSet

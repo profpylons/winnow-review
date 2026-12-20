@@ -4,12 +4,14 @@ import { pathToFileURL } from 'node:url'
 import type { DiffSource, Plugin } from '../plugin.js'
 import { git } from '../plugins/git.js'
 import { github } from '../plugins/github.js'
+import { python } from '../plugins/python.js'
+import { typescript } from '../plugins/typescript.js'
 
 export async function loadPlugins(root: string): Promise<Plugin[]> {
   const file = join(root, 'winnow.config.js')
   const config: { plugins?: Plugin[] } = existsSync(file) ? (await import(pathToFileURL(file).href)).default : {}
   // Config plugins come first so their sources can claim an argument before the built-ins.
-  return [...(config.plugins ?? []), github(), git()]
+  return [...(config.plugins ?? []), github(), git(), { name: 'languages', languages: [typescript, python] }]
 }
 
 export const sourceFor = (plugins: Plugin[], arg: string): DiffSource | undefined =>

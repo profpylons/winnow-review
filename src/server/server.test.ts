@@ -85,6 +85,48 @@ describe('config', () => {
   })
 })
 
+describe('test pairing', () => {
+  async function pairsFor(root: string, arg: string) {
+    const repo = await Repo.open(root)
+    const app = await createApp({ repo, plugins: await loadPlugins(root), arg, name: 'acme/shop', clientDir: root })
+    return { app, pairs: await (await app.request('/api/pairs')).json() }
+  }
+
+  it("finds a changed source's existing tests, which the change did not touch", async () => {
+    const root = tmp()
+    git(root, 'init', '-q', '-b', 'main')
+    commit(root, 'base', { 'src/tax.ts': 'export const tax = 1\n', 'test/tax.test.ts': "import { tax } from '../src/tax.js'\n", 'test/cart.test.ts': "import { tax } from '../src/tax'\n" })
+    git(root, 'checkout', '-q', '-b', 'feature')
+    commit(root, 'change tax', { 'src/tax.ts': 'export const tax = 2\n' })
+    const { pairs } = await pairsFor(root, 'main...feature')
+    expect(pairs.sources).toEqual(['src/tax.ts'])
+    expect(pairs.pairs.filter((p: { source: string }) => p.source === 'src/tax.ts').map((p: { test: string }) => p.test).sort()).toEqual(['test/cart.test.ts', 'test/tax.test.ts'])
+  })
+
+  it('serves files of the review only', async () => {
+    const root = repoWithBranch()
+    const { app } = await pairsFor(root, 'main...feature')
+    expect(await (await app.request('/api/file?path=b.ts')).text()).toBe('b\n')
+    expect((await app.request('/api/file?path=../../etc/passwd')).status).toBe(404)
+  })
+
+  it('pairs a language added in winnow.config.js without changes to the core', async () => {
+    const root = tmp()
+    git(root, 'init', '-q', '-b', 'main')
+    const go = [
+      'export default { plugins: [{ name: "go", languages: [{',
+      '  id: "go", matches: (p) => p.endsWith(".go"), isTest: (p) => p.endsWith("_test.go"),',
+      '  sourceCandidates: (t) => [t.replace(/_test\\.go$/, ".go")], imports: () => [], resolve: () => undefined,',
+      '}] }] }',
+    ].join('\n')
+    commit(root, 'base', { 'winnow.config.js': go, 'tax.go': 'package tax\n', 'tax_test.go': 'package tax\n' })
+    git(root, 'checkout', '-q', '-b', 'feature')
+    commit(root, 'change', { 'tax.go': 'package tax // v2\n' })
+    const { pairs } = await pairsFor(root, 'main...feature')
+    expect(pairs.pairs).toEqual([{ test: 'tax_test.go', source: 'tax.go', via: 'name' }])
+  })
+})
+
 describe('api', () => {
   async function app(root: string) {
     const repo = await Repo.open(root)

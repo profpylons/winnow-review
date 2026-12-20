@@ -1,9 +1,11 @@
 import type { ChangeSet, PullRequestRef, Strategy } from './core/changeset.js'
 import type { Post, Side, Thread, Verdict } from './core/feedback.js'
+import type { Language } from './core/pairing.js'
 import type { Repo } from './server/git.js'
 
 export type { ChangeSet, Commit, PullRequestRef, Strategy } from './core/changeset.js'
 export type { Post, Side, Thread, Verdict } from './core/feedback.js'
+export type { Language, Pairing } from './core/pairing.js'
 export { WORKTREE } from './core/changeset.js'
 export type { Repo } from './server/git.js'
 
@@ -33,5 +35,6 @@ export interface Plugin {
   name: string
   sources?: DiffSource[]
   hosts?: ReviewHost[]
+  languages?: Language[]
   strategies?: Strategy[]
 }

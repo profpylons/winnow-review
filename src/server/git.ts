@@ -67,6 +67,39 @@ export class Repo {
     return text.catch(() => '')
   }
 
+  /** Every file of the repository at `rev`; for the working tree, tracked and untracked but not ignored. */
+  async files(rev: string): Promise<string[]> {
+    const out = rev === WORKTREE ? await this.git('ls-files', '-z', '--cached', '--others', '--exclude-standard') : await this.git('ls-tree', '-r', '-z', '--name-only', rev)
+    return [...new Set(out.split('\0').filter(Boolean))]
+  }
+
+  async changedFiles(base: string, head: string): Promise<string[]> {
+    const tracked = (await this.git('diff', '--name-only', '-z', base, ...(head === WORKTREE ? [] : [head]))).split('\0').filter(Boolean)
+    if (head !== WORKTREE) return tracked
+    return [...new Set([...tracked, ...(await this.git('ls-files', '-z', '--others', '--exclude-standard')).split('\0').filter(Boolean)])]
+  }
+
+  /** Texts of many files at `rev`, read through one `git cat-file --batch` rather than a process per file. */
+  async readMany(rev: string, paths: string[]): Promise<Map<string, string>> {
+    if (rev === WORKTREE) return new Map(await Promise.all(paths.map(async (p) => [p, await readFile(join(this.root, p), 'utf8').catch(() => '')] as const)))
+    const out = await new Promise<Buffer>((resolve, reject) => {
+      const child = execFile('git', [...GIT, 'cat-file', '--batch'], { cwd: this.root, maxBuffer: 1 << 30, encoding: 'buffer' }, (e, stdout) => (e ? reject(e) : resolve(stdout)))
+      child.stdin!.end(paths.map((p) => `${rev}:${p}\n`).join(''))
+    })
+    const texts = new Map<string, string>()
+    let at = 0
+    for (const path of paths) {
+      const eol = out.indexOf(10, at)
+      const header = out.subarray(at, eol).toString()
+      at = eol + 1
+      if (header.endsWith(' missing')) continue
+      const size = Number(header.split(' ')[2])
+      texts.set(path, out.subarray(at, at + size).toString('utf8'))
+      at += size + 1
+    }
+    return texts
+  }
+
   async commits(base: string, head: string): Promise<Commit[]> {
     const log = await this.git('log', '--reverse', '--first-parent', '--format=%H%x1f%s%x1f%b%x1f%an%x1f%aI%x1e', `${base}..${head === WORKTREE ? 'HEAD' : head}`)
     const commits = log
