@@ -27,7 +27,7 @@ jobs:
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
     permissions:
-      contents: read
+      contents: write
       id-token: write
     steps:
       - uses: actions/checkout@v7
@@ -36,7 +36,10 @@ jobs:
           node-version: 24
           registry-url: https://registry.npmjs.org
       - run: npm ci
-      - name: Publish when the version is new
+      - name: Publish and release the version, each unless done already
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           version=$(node -p "require('./package.json').version")
-          if npm view "winnow-review@$version" version >/dev/null 2>&1; then echo "$version is already on npm"; else npm publish; fi
+          npm view "winnow-review@$version" version >/dev/null 2>&1 || npm publish
+          gh release view "v$version" >/dev/null 2>&1 || gh release create "v$version" --target "$GITHUB_SHA" --generate-notes

@@ -73,6 +73,6 @@ npm test
 npm run typecheck
 ```
 
-To release, bump the version in a pull request (`npm version minor --no-git-tag-version`); merging it publishes to npm.
+To release, bump the version in a pull request (`npm version minor --no-git-tag-version`); merging it publishes to npm and tags a GitHub release.
 
 How it fits together: [docs/architecture.md](docs/architecture.md).
