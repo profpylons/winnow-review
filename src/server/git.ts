@@ -46,7 +46,8 @@ export class Repo {
     return hit.split('\t')[0]
   }
 
-  async diff(base: string, head: string): Promise<string> {
+  async diff(base: string, head: string, path?: string): Promise<string> {
+    if (path) return this.git(...DIFF, base, ...(head === WORKTREE ? [] : [head]), '--', path)
     if (head !== WORKTREE) return this.git(...DIFF, base, head)
     const untracked = (await this.git('ls-files', '--others', '--exclude-standard', '-z')).split('\0').filter(Boolean)
     const added = await Promise.all(

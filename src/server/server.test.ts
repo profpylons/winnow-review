@@ -1,7 +1,3 @@
-import { execFileSync } from 'node:child_process'
-import { chmodSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
 import { parsePatchFiles } from '@pierre/diffs'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { classify } from '../core/classify'
@@ -9,32 +5,10 @@ import { WORKTREE } from '../core/changeset'
 import { createApp } from './api'
 import { loadPlugins, sourceFor } from './config'
 import { Repo } from './git'
+import { commit, git, isolateGit, pullRequest, tmp, write } from './test-fixtures'
 
-beforeAll(() => {
-  Object.assign(process.env, {
-    GIT_CONFIG_GLOBAL: '/dev/null',
-    GIT_CONFIG_NOSYSTEM: '1',
-    GIT_AUTHOR_NAME: 'Test',
-    GIT_AUTHOR_EMAIL: 'test@example.com',
-    GIT_COMMITTER_NAME: 'Test',
-    GIT_COMMITTER_EMAIL: 'test@example.com',
-  })
-})
+beforeAll(isolateGit)
 
-const tmp = () => realpathSync(mkdtempSync(join(tmpdir(), 'winnow-')))
-const git = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim()
-function write(root: string, files: Record<string, string>) {
-  for (const [path, text] of Object.entries(files)) {
-    mkdirSync(dirname(join(root, path)), { recursive: true })
-    writeFileSync(join(root, path), text)
-  }
-}
-function commit(root: string, message: string, files: Record<string, string>) {
-  write(root, files)
-  git(root, 'add', '-A')
-  git(root, 'commit', '-q', '-m', message)
-  return git(root, 'rev-parse', 'HEAD')
-}
 function repoWithBranch() {
   const root = tmp()
   git(root, 'init', '-q', '-b', 'main')
@@ -88,34 +62,10 @@ describe('ref range', () => {
 
 describe('GitHub pull request', () => {
   it('fetches the PR from the matching remote and diffs it from the merge base', async () => {
-    const dir = tmp()
-    const origin = join(dir, 'acme', 'shop.git')
-    mkdirSync(origin, { recursive: true })
-    git(origin, 'init', '-q', '--bare', '-b', 'main')
-    const author = join(dir, 'author')
-    git(dir, 'clone', '-q', origin, author)
-    commit(author, 'base', { 'a.ts': 'a\n' })
-    git(author, 'push', '-q', 'origin', 'HEAD:main')
-    const reviewer = join(dir, 'reviewer')
-    git(dir, 'clone', '-q', origin, reviewer)
-
-    git(author, 'checkout', '-q', '-b', 'tax')
-    const head = commit(author, 'add tax', { 'tax.ts': 'tax\n' })
-    git(author, 'push', '-q', 'origin', 'HEAD:refs/pull/7/head')
-    git(author, 'checkout', '-q', 'main')
-    const base = commit(author, 'later on main', { 'later.ts': 'x\n' })
-    git(author, 'push', '-q', 'origin', 'HEAD:main')
-
-    const bin = join(dir, 'bin')
-    mkdirSync(bin)
-    const pr = JSON.stringify({ title: 'Add tax', baseRefName: 'main', baseRefOid: base, headRefOid: head })
-    writeFileSync(join(bin, 'gh'), `#!/bin/sh\nif [ "$1" = pr ]; then echo '${pr}'; else echo '{"nameWithOwner":"acme/shop"}'; fi\n`)
-    chmodSync(join(bin, 'gh'), 0o755)
-    process.env.PATH = `${bin}:${process.env.PATH}`
-
+    const { reviewer } = pullRequest({ 'a.ts': 'a\n' }, [{ 'tax.ts': 'tax\n' }])
     const { changeSet, paths } = await load(reviewer, '7')
     expect(changeSet.title).toBe('#7 Add tax')
-    expect(changeSet.commits.map((c) => c.subject)).toEqual(['add tax'])
+    expect(changeSet.commits.map((c) => c.subject)).toEqual(['commit 1'])
     expect(paths).toEqual(['tax.ts'])
   })
 })
@@ -137,7 +87,7 @@ describe('api', () => {
   async function app(root: string) {
     const repo = await Repo.open(root)
     const source = sourceFor(await loadPlugins(root), 'main...feature')!
-    return createApp({ repo, source, arg: 'main...feature', strategies: [], clientDir: root })
+    return createApp({ repo, source, arg: 'main...feature', strategies: [], hosts: [], clientDir: root })
   }
 
   it('keeps review marks across a restart', async () => {

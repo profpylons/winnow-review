@@ -1,7 +1,9 @@
-import type { ChangeSet, Strategy } from './core/changeset.js'
+import type { ChangeSet, PullRequestRef, Strategy } from './core/changeset.js'
+import type { Post, Side, Thread, Verdict } from './core/feedback.js'
 import type { Repo } from './server/git.js'
 
-export type { ChangeSet, Commit, Strategy } from './core/changeset.js'
+export type { ChangeSet, Commit, PullRequestRef, Strategy } from './core/changeset.js'
+export type { Post, Side, Thread, Verdict } from './core/feedback.js'
 export { WORKTREE } from './core/changeset.js'
 export type { Repo } from './server/git.js'
 
@@ -12,8 +14,24 @@ export interface DiffSource {
   watch?(repo: Repo, onChange: () => void): () => void
 }
 
+export interface ReviewComment {
+  path: string
+  side: Side
+  start: number
+  end: number
+  body: string
+}
+
+export interface ReviewHost {
+  name: string
+  threads(pr: PullRequestRef, repo: Repo): Promise<Thread[]> // lines counted at the PR head (additions) or base (deletions)
+  conversation(pr: PullRequestRef, repo: Repo): Promise<Post[]>
+  submit(pr: PullRequestRef, repo: Repo, review: { commit: string; body: string; verdict: Verdict; comments: ReviewComment[] }): Promise<{ url: string }>
+}
+
 export interface Plugin {
   name: string
   sources?: DiffSource[]
+  hosts?: ReviewHost[]
   strategies?: Strategy[]
 }

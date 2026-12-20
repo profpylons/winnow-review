@@ -27,7 +27,8 @@ try {
   if (!source) throw new Error(`Nothing recognises "${arg}".\n${USAGE}`)
   const strategies = plugins.flatMap((p) => p.strategies ?? [])
   const clientDir = fileURLToPath(new URL('../dist/client', import.meta.url))
-  const app = await createApp({ repo, source, arg, strategies, clientDir })
+  const hosts = plugins.flatMap((p) => p.hosts ?? [])
+  const app = await createApp({ repo, source, arg, strategies, hosts, clientDir })
 
   serve({ fetch: app.fetch, port: Number(values.port) }, ({ port }) => {
     const url = `http://localhost:${port}`
