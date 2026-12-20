@@ -15,6 +15,13 @@ export interface ChangeSet {
   head: string // a commit sha, or WORKTREE
   commits: Commit[] // oldest first
   generated: string[] // linguist-generated globs at head
+  pullRequest?: PullRequestRef
+}
+
+export interface PullRequestRef {
+  host: string // the ReviewHost that serves it
+  repo: string
+  number: number
 }
 
 export interface Strategy {

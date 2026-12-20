@@ -1,0 +1,47 @@
+export type Side = 'additions' | 'deletions'
+
+export interface Anchor {
+  path: string
+  side: Side
+  start: number
+  end: number
+  rev: string // the revision whose file the line numbers count in: an item's head for additions, its base for deletions
+}
+
+export type DraftKind = 'comment' | 'agent'
+
+export interface Draft {
+  id: string
+  kind: DraftKind
+  anchor?: Anchor // absent: general feedback
+  lineText?: string // the anchored line as written, for agent export and drift checks
+  body: string
+  state: 'open' | 'submitted'
+  url?: string
+}
+
+export interface Post {
+  id: string
+  author: string
+  date: string
+  html: string // GitHub-rendered and sanitised
+  url: string
+  label?: string // a review's verdict, or "outdated"
+}
+
+export interface Thread {
+  id: string
+  path: string
+  side: Side
+  start: number
+  end: number
+  posts: Post[]
+  outdated: boolean // the line no longer exists at the PR head
+}
+
+export type Verdict = 'comment' | 'approve' | 'request-changes'
+
+export interface Placement {
+  start: number
+  end: number
+}
