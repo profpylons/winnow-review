@@ -20,6 +20,7 @@ interface PullRequest {
   baseRefName: string
   baseRefOid: string
   headRefOid: string
+  url: string
 }
 
 interface OpenPR {
@@ -54,13 +55,13 @@ const pullRequest: DiffSource = {
   async load(arg, repo) {
     const n = +arg.replace('#', '')
     const [pr, { nameWithOwner }] = await Promise.all([
-      gh<PullRequest>(repo, 'pr', 'view', `${n}`, '--json', 'title,baseRefName,baseRefOid,headRefOid'),
+      gh<PullRequest>(repo, 'pr', 'view', `${n}`, '--json', 'title,baseRefName,baseRefOid,headRefOid,url'),
       gh<{ nameWithOwner: string }>(repo, 'repo', 'view', '--json', 'nameWithOwner'),
     ])
     const stack = stackOf(await pages<OpenPR>(repo, `repos/${nameWithOwner}/pulls?state=open&per_page=100`), n, nameWithOwner)
     const heads = stack.length ? stack.map((p) => `pull/${p.number}/head`) : [`pull/${n}/head`]
     await repo.git('fetch', '--no-tags', '--quiet', await repo.remoteFor(nameWithOwner), ...heads, stack[0]?.base.ref ?? pr.baseRefName)
-    const pullRequest = { host: 'github', repo: nameWithOwner, number: n }
+    const pullRequest = { host: 'github', repo: nameWithOwner, number: n, url: pr.url }
     if (!stack.length) {
       // GitHub diffs a PR from the merge base, not from the base branch's tip.
       const base = await repo.mergeBase(pr.baseRefOid, pr.headRefOid)

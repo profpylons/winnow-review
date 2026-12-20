@@ -208,7 +208,13 @@ function Details({ details, open, onToggle, onClose }: DetailsProps) {
               {open.has(d.id) ? '▾' : '▸'}
             </button>
             <strong>{d.title}</strong>
-            <span className="code muted">{d.ref}</span>
+            {d.url ? (
+              <a className="code muted" href={d.url} target="_blank" rel="noreferrer">
+                {d.ref}
+              </a>
+            ) : (
+              <span className="code muted">{d.ref}</span>
+            )}
             {!open.has(d.id) && d.body && <Truncate text={d.body.split('\n')[0]} className="muted" />}
           </div>
           {open.has(d.id) &&

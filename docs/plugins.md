@@ -63,7 +63,7 @@ export const golang = () => ({
 
 ## Review host
 
-Serves a pull request's threads and conversation, and receives the review. A diff source links its change set to a host by setting `pullRequest: { host, repo, number }`; the built-in `github` source and host do this through `gh`.
+Serves a pull request's threads and conversation, and receives the review. A diff source links its change set to a host by setting `pullRequest: { host, repo, number, url? }` (`url` makes the header title a link to it); the built-in `github` source and host do this through `gh`.
 
 ```js
 export const forge = () => ({
