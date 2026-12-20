@@ -9,19 +9,29 @@ import { Repo } from './server/git.js'
 import { pathFor } from './core/url.js'
 import { repoName } from './plugins/github.js'
 
-const USAGE = `usage: winnow-review [<pr-number> | <base>..<head> | <base>...<head>] [--port n] [--no-open]
-  no argument: the working tree against its merge base with the default branch`
+const USAGE = `usage: winnow-review [<pr-number> | <base>..<head> | <base>...<head>] [options]
+  no argument     this branch, uncommitted and untracked files included, against its merge base with the default branch
+  <pr-number>     a pull request of the repository this clone points at
+  <base>..<head>  a range from base; with ..., from the merge base
 
-const { values, positionals } = parseArgs({
-  allowPositionals: true,
-  allowNegative: true,
-  options: {
-    port: { type: 'string', default: '0' },
-    open: { type: 'boolean', default: true },
-  },
-})
+  --port <n>      port to serve on; any free port by default
+  --no-open       print the address without opening a browser
+  -h, --help      show this help`
 
 try {
+  const { values, positionals } = parseArgs({
+    allowPositionals: true,
+    allowNegative: true,
+    options: {
+      port: { type: 'string', default: '0' },
+      open: { type: 'boolean', default: true },
+      help: { type: 'boolean', short: 'h' },
+    },
+  })
+  if (values.help) {
+    console.log(USAGE)
+    process.exit(0)
+  }
   const arg = positionals[0] ?? ''
   const repo = await Repo.open(process.cwd())
   const [plugins, name] = await Promise.all([loadPlugins(repo.root), repoName(repo)])
@@ -36,5 +46,6 @@ try {
   })
 } catch (e) {
   console.error(`winnow-review: ${(e as { stderr?: string }).stderr || (e as Error).message}`)
+  if ((e as { code?: string }).code?.startsWith('ERR_PARSE_ARGS')) console.error(USAGE)
   process.exit(1)
 }
