@@ -1,26 +1,72 @@
-import { execFile } from 'node:child_process'
-import { promisify } from 'node:util'
-import { Hono } from 'hono'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { dirname, join } from 'node:path'
 import { serveStatic } from '@hono/node-server/serve-static'
+import { Hono } from 'hono'
+import { streamSSE } from 'hono/streaming'
+import { WORKTREE, type ChangeSet, type Strategy } from '../core/changeset.js'
+import type { Marks } from '../core/marks.js'
+import type { DiffSource } from '../plugin.js'
+import type { Repo } from './git.js'
 
-const run = promisify(execFile)
+interface Options {
+  repo: Repo
+  source: DiffSource
+  arg: string
+  strategies: Strategy[]
+  clientDir: string
+}
 
-export function createApp(pr: string, clientDir: string) {
-  // gh resolves the repo from cwd or GH_REPO.
-  const patch = run('gh', ['pr', 'diff', pr], { maxBuffer: 512 * 1024 * 1024 }).then((r) => r.stdout)
-  patch.catch(() => {})
+// Revisions reach git as arguments, so only full shas and WORKTREE are accepted.
+const isRev = (rev = ''): rev is string => /^[0-9a-f]{40,64}$/.test(rev) || rev === WORKTREE
+
+export async function createApp({ repo, source, arg, strategies, clientDir }: Options) {
+  let changeSet: ChangeSet = await source.load(arg, repo)
+  const listeners = new Set<() => void>()
+  source.watch?.(repo, () =>
+    source.load(arg, repo).then(
+      (next) => {
+        changeSet = next
+        listeners.forEach((notify) => notify())
+      },
+      (e) => console.error(`winnow-review: reload failed: ${e.message}`),
+    ),
+  )
+
+  const marksFile = join(await repo.gitDir(), 'winnow', 'reviewed.json')
+  const allMarks = async (): Promise<Record<string, Marks>> => JSON.parse(await readFile(marksFile, 'utf8').catch(() => '{}'))
 
   return new Hono()
+    .onError((e, c) => c.text((e as { stderr?: string }).stderr || e.message, 502))
+    .get('/api/changeset', (c) => c.json({ ...changeSet, strategies }))
     .get('/api/diff', async (c) => {
-      try {
-        return c.json({ ref: `pr-${pr}`, patch: await patch })
-      } catch (e) {
-        return c.text((e as { stderr?: string }).stderr || String(e), 502)
-      }
+      const { base, head } = c.req.query()
+      if (!isRev(base) || !isRev(head)) return c.text('base and head must be commit shas', 400)
+      return c.text(await repo.diff(base, head))
     })
-    .use('/*', serveStatic({
-      root: clientDir,
-      // Assets are content-hashed; only index.html must not go stale across builds.
-      onFound: (path, c) => { if (path.endsWith('.html')) c.header('Cache-Control', 'no-cache') },
-    }))
+    .get('/api/marks', async (c) => c.json((await allMarks())[changeSet.key] ?? {}))
+    .put('/api/marks', async (c) => {
+      const all = await allMarks()
+      all[changeSet.key] = await c.req.json<Marks>()
+      await mkdir(dirname(marksFile), { recursive: true })
+      await writeFile(marksFile, JSON.stringify(all))
+      return c.body(null, 204)
+    })
+    .get('/api/events', (c) =>
+      streamSSE(c, async (stream) => {
+        const notify = () => void stream.writeSSE({ event: 'change', data: '' })
+        listeners.add(notify)
+        await new Promise<void>((done) => stream.onAbort(done))
+        listeners.delete(notify)
+      }),
+    )
+    .use(
+      '/*',
+      serveStatic({
+        root: clientDir,
+        // Assets are content-hashed; only index.html must not go stale across builds.
+        onFound: (path, c) => {
+          if (path.endsWith('.html')) c.header('Cache-Control', 'no-cache')
+        },
+      }),
+    )
 }

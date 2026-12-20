@@ -7,6 +7,12 @@
   "bin": {
     "winnow-review": "dist/cli.js"
   },
+  "exports": {
+    "./plugin": {
+      "types": "./dist/plugin.d.ts",
+      "import": "./dist/plugin.js"
+    }
+  },
   "scripts": {
     "dev": "vite",
     "serve": "tsx src/cli.ts --port 5174 --no-open",
