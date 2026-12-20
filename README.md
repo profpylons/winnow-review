@@ -25,7 +25,7 @@ winnow-review 1234         # pull request #1234
 winnow-review main...HEAD  # any range: a..b from a, a...b from the merge base
 ```
 
-Options: `--port n`, `--no-open`.
+Options: `--port n`, `--no-open`, `--help`.
 
 The browser opens at the review's address, shaped like GitHub's, which you can edit or paste into to open another review of the same repository from the same server:
 
