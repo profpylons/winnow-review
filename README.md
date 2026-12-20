@@ -10,18 +10,19 @@ Review a pull request, a branch or any commit range locally, with the parts that
 ## Install
 
 ```sh
-npm install
-npm run build
+npm install -g github:profpylons/winnow-review    # run the same again to update
 ```
+
+The install builds it, so the first one takes a minute. To try it without installing, use `npx github:profpylons/winnow-review` in place of `winnow-review` below.
 
 ## Run
 
 From inside the clone you are reviewing:
 
 ```sh
-node /path/to/winnow-review/dist/cli.js              # this branch, including uncommitted and untracked files, against its merge base with the default branch
-node /path/to/winnow-review/dist/cli.js 1234         # pull request #1234
-node /path/to/winnow-review/dist/cli.js main...HEAD  # any range: a..b from a, a...b from the merge base
+winnow-review              # this branch, including uncommitted and untracked files, against its merge base with the default branch
+winnow-review 1234         # pull request #1234
+winnow-review main...HEAD  # any range: a..b from a, a...b from the merge base
 ```
 
 Options: `--port n`, `--no-open`.
@@ -57,6 +58,7 @@ An optional `winnow.config.js` at the repository root adds plugins; see [docs/pl
 
 ## Troubleshooting
 
+- `npm warn install-scripts … winnow-review (prepare: npm run build)` while installing: harmless; that script builds winnow-review as it installs.
 - `No git remote points at owner/repo`: add a remote for the PR's repository.
 - `No default branch found`: run with an explicit range, such as `main...HEAD`.
 - `This server reviews owner/a, not owner/b`: each server reviews the clone it runs in; start one in a clone of the other repository.
@@ -65,6 +67,7 @@ An optional `winnow.config.js` at the repository root adds plugins; see [docs/pl
 ## Develop
 
 ```sh
+git clone https://github.com/profpylons/winnow-review && cd winnow-review && npm install   # installing also builds
 cd /path/to/repo-to-review && npx tsx /path/to/winnow-review/src/cli.ts [arg] --port 5174 --no-open
 npm run dev        # in winnow-review: client with hot reload, proxying /api to :5174
 npm test

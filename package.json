@@ -3,6 +3,17 @@
   "version": "0.0.0",
   "description": "Filterable PR and diff review",
   "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/profpylons/winnow-review.git"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "files": [
+    "dist",
+    "NOTICE"
+  ],
   "type": "module",
   "bin": {
     "winnow-review": "dist/cli.js"
@@ -18,25 +29,26 @@
     "serve": "tsx src/cli.ts --port 5174 --no-open",
     "build": "vite build && tsc -p tsconfig.node.json",
     "test": "vitest run",
-    "typecheck": "tsc --noEmit && tsc -p tsconfig.node.json --noEmit"
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.node.json --noEmit",
+    "prepare": "npm run build"
   },
   "dependencies": {
     "@hono/node-server": "^2.1.13",
-    "@pierre/diffs": "1.7.3",
-    "@pierre/trees": "1.4.0",
-    "canvas-confetti": "^1.9.4",
     "hono": "^5.0.3",
-    "picomatch": "^4.0.7",
-    "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "picomatch": "^4.0.7"
   },
   "devDependencies": {
+    "@pierre/diffs": "1.7.3",
+    "@pierre/trees": "1.4.0",
     "@types/canvas-confetti": "^1.9.0",
     "@types/node": "^26.6.12",
     "@types/picomatch": "^4.0.3",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",
+    "canvas-confetti": "^1.9.4",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
     "tsx": "^4.23.16",
     "typescript": "^7.1.2",
     "vite": "^8.4.4",
