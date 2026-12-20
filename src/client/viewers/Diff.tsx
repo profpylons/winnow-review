@@ -31,6 +31,7 @@ export interface Meta {
 export interface Feedback {
   drafts: Draft[]
   threads: Thread[]
+  stacked: boolean
   save(draft: Draft): void
   remove(id: string): void
 }
@@ -157,7 +158,7 @@ function Viewer({ files, details, openDetails, onToggleDetail, onCloseDetails, d
       }}
       renderAnnotation={(annotation, _diff, item) => {
         const meta = annotation.metadata
-        if (meta.thread) return <ThreadCard thread={meta.thread} />
+        if (meta.thread) return <ThreadCard thread={meta.thread} showPr={feedback.stacked} />
         if (meta.form)
           return (
             <DraftForm
@@ -214,7 +215,9 @@ function Details({ details, open, onToggle, onClose }: DetailsProps) {
             <span className="code muted">{d.ref}</span>
             {!open.has(d.id) && d.body && <Truncate text={d.body.split('\n')[0]} className="muted" />}
           </div>
-          {open.has(d.id) && <p className="details-body">{d.body}</p>}
+          {open.has(d.id) &&
+            // html is GitHub's own rendering, sanitised by GitHub.
+            (d.html ? <div className="details-body post-body" dangerouslySetInnerHTML={{ __html: d.html }} /> : <p className="details-body">{d.body}</p>)}
         </section>
       ))}
     </div>

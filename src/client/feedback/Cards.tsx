@@ -81,11 +81,12 @@ export function DraftCard({ draft, onEdit, onDelete }: { draft: Draft; onEdit():
   )
 }
 
-export function PostView({ post }: { post: Post }) {
+export function PostView({ post, showPr }: { post: Post; showPr?: boolean }) {
   return (
     <article className="post">
       <div className="post-head">
         <strong>{post.author}</strong>
+        {showPr && post.pr && <span className="tag">#{post.pr}</span>}
         {post.label && <span className="tag">{post.label}</span>}
         <a className="muted" href={post.url} target="_blank" rel="noreferrer">
           {new Date(post.date).toLocaleString()}
@@ -97,11 +98,11 @@ export function PostView({ post }: { post: Post }) {
   )
 }
 
-export function ThreadCard({ thread }: { thread: Thread }) {
+export function ThreadCard({ thread, showPr }: { thread: Thread; showPr?: boolean }) {
   return (
     <div className="card thread">
-      {thread.posts.map((p) => (
-        <PostView key={p.id} post={p} />
+      {thread.posts.map((p, i) => (
+        <PostView key={p.id} post={{ ...p, pr: i === 0 ? thread.pr : undefined }} showPr={showPr} />
       ))}
     </div>
   )

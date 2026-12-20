@@ -26,13 +26,17 @@ export function FeedbackPanel({ changeSet, drafts, onDrafts, onSubmitted, onClos
   const [general, setGeneral] = useState('')
   const [summary, setSummary] = useState('')
   const [verdict, setVerdict] = useState<Verdict>('comment')
-  const [status, setStatus] = useState<{ text: string; url?: string }>()
+  const [status, setStatus] = useState<{ text: string; urls?: string[] }>()
 
+  const stacked = !!changeSet.stack
+  const opened = changeSet.pullRequest?.number
   const open = drafts.filter((d) => d.state === 'open')
   const toPost = pr ? open.filter((d) => d.kind === 'comment') : []
   const forAgent = pr ? open.filter((d) => d.kind === 'agent') : open
   const unplaced = toPost.filter((d) => d.anchor && placements[d.id] === null)
   const draftKey = open.map((d) => `${d.id}:${d.anchor?.start}`).join()
+  const reviews = new Set(toPost.flatMap((d) => (d.anchor ? (placements[d.id] ? [placements[d.id]!.pr] : []) : [opened!])))
+  if (summary.trim() || verdict !== 'comment') reviews.add(opened!)
 
   useEffect(() => {
     if (pr) get<Record<string, Placement | null>>('/api/placements').then(setPlacements)
@@ -61,13 +65,13 @@ export function FeedbackPanel({ changeSet, drafts, onDrafts, onSubmitted, onClos
     setStatus({ text: 'Submitting…' })
     const res = await fetch('/api/submit', { method: 'POST', body: JSON.stringify({ verdict, body: summary }) })
     if (res.ok) {
-      const { url } = await res.json()
+      const { urls } = await res.json()
       setSummary('')
-      setStatus({ text: 'Review submitted', url })
+      setStatus({ text: urls.length === 1 ? 'Review submitted' : `${urls.length} reviews submitted`, urls })
       onSubmitted()
     } else if (res.status === 409) {
       setPlacements(await get('/api/placements'))
-      setStatus({ text: 'Some comments can no longer be placed at the PR head. Resolve the flagged ones first.' })
+      setStatus({ text: `Some comments can no longer be placed in ${stacked ? 'any pull request' : 'the PR'}. Resolve the flagged ones first.` })
     } else setStatus({ text: await res.text() })
   }
 
@@ -92,7 +96,7 @@ export function FeedbackPanel({ changeSet, drafts, onDrafts, onSubmitted, onClos
           (conversation ? (
             <>
               {conversation.posts.map((p) => (
-                <PostView key={p.id} post={p} />
+                <PostView key={`${p.pr}:${p.id}`} post={p} showPr={stacked} />
               ))}
               {conversation.outdated.map((t) => (
                 <div key={t.id} className="card thread">
@@ -120,12 +124,13 @@ export function FeedbackPanel({ changeSet, drafts, onDrafts, onSubmitted, onClos
                 <div key={d.id} className={`card batch-item ${flagged ? 'flagged' : ''}`}>
                   <span className="tag">
                     {pr ? `${KIND_LABEL[d.kind]} · ${posted ? 'to GitHub' : 'not posted'}` : 'Note'}
-                    {flagged && " · can't be placed at the PR head"}
+                    {flagged && ` · can't be placed in ${stacked ? 'any pull request' : 'the PR'}`}
                   </span>
                   {d.anchor && (
                     <span className="code muted">
                       {d.anchor.path} {lines(d.anchor)}
-                      {at && (at.start !== d.anchor.start || at.end !== d.anchor.end) && ` → line ${at.end} at PR head`}
+                      {at && stacked && ` → #${at.pr} line ${at.end}`}
+                      {at && !stacked && (at.start !== d.anchor.start || at.end !== d.anchor.end) && ` → line ${at.end} at PR head`}
                     </span>
                   )}
                   <p className="card-body">{d.body}</p>
@@ -179,14 +184,14 @@ export function FeedbackPanel({ changeSet, drafts, onDrafts, onSubmitted, onClos
         {status && (
           <p role="status" className="muted">
             {status.text}
-            {status.url && (
-              <>
+            {status.urls?.map((url) => (
+              <span key={url}>
                 {' '}
-                <a href={status.url} target="_blank" rel="noreferrer">
-                  Open on GitHub
+                <a href={url} target="_blank" rel="noreferrer">
+                  {status.urls!.length === 1 ? 'Open on GitHub' : (/\/pull\/(\d+)/.exec(url)?.[0].replace('/pull/', '#') ?? 'Open')}
                 </a>
-              </>
-            )}
+              </span>
+            ))}
           </p>
         )}
         <div className="actions">
@@ -195,7 +200,7 @@ export function FeedbackPanel({ changeSet, drafts, onDrafts, onSubmitted, onClos
           </button>
           {pr && (
             <button type="submit" className="primary" disabled={unplaced.length > 0 || (!toPost.length && !summary.trim())}>
-              Submit review · {toPost.length} to #{changeSet.pullRequest?.number}
+              {reviews.size > 1 ? `Submit ${reviews.size} reviews` : `Submit review · ${toPost.length} to #${[...reviews][0] ?? opened}`}
             </button>
           )}
         </div>

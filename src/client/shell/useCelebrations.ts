@@ -7,26 +7,38 @@ const lines = (t: Pick<Tally, 'added' | 'removed'>) => `+${fmt.format(t.added)} 
 const files = (n: number) => `${fmt.format(n)} ${n === 1 ? 'file' : 'files'}`
 
 /** Toasts on opening a review, and confetti as counts reach zero during it. */
-export function useCelebrations(p: Progress | undefined, ready: boolean, key: string | undefined, toast: (text: string) => void) {
-  const before = useRef<Progress>(undefined)
+export function useCelebrations(
+  p: Progress | undefined,
+  whole: Progress | undefined,
+  ready: boolean,
+  key: string | undefined,
+  scope: string | undefined,
+  toast: (text: string) => void,
+) {
+  const before = useRef<{ p: Progress; scope?: string }>(undefined)
   const announced = useRef<string>(undefined)
   const started = useRef(Date.now())
 
   useEffect(() => {
-    if (!p || !ready || !key) return
-    const previous = before.current
-    before.current = p
+    if (!p || !whole || !ready || !key) return
+    // Moving to another range changes the counts without any progress, so it is not celebrated.
+    const last = before.current
+    const previous = last && last.scope === scope ? last.p : undefined
+    before.current = { p, scope }
 
     if (announced.current !== key) {
       announced.current = key
       started.current = Date.now()
       const seen = `winnow:setAside:${key}`
-      if (p.setAside.files && !localStorage.getItem(seen)) {
+      if (whole.setAside.files && !localStorage.getItem(seen)) {
         localStorage.setItem(seen, '1')
-        toast(`Set aside for you: ${lines(p.setAside)} lines of lockfiles and generated code (${files(p.setAside.files)}) start reviewed. Untick a file to read it.`)
+        toast(`Set aside for you: ${lines(whole.setAside)} lines of lockfiles and generated code (${files(whole.setAside.files)}) start reviewed. Untick a file to read it.`)
       }
-      if (p.reopened.files)
-        toast(`${files(p.reopened.files)} changed since your review: ${lines(p.reopened)} lines to read again. ${files(p.kept.files)} (${lines(p.kept)}) still count as reviewed.`)
+      if (whole.reopened.files)
+        toast(
+          `${files(whole.reopened.files)} changed since your review: ${lines(whole.reopened)} lines to read again.` +
+            (whole.kept.files ? ` ${files(whole.kept.files)} (${lines(whole.kept)}) still ${whole.kept.files === 1 ? 'counts' : 'count'} as reviewed.` : ''),
+        )
       return
     }
     if (!previous) return
@@ -40,5 +52,5 @@ export function useCelebrations(p: Progress | undefined, ready: boolean, key: st
     }
     if (previous.toRead.added > 0 && p.toRead.added === 0) celebrate(document.getElementById('lines-added'))
     if (previous.toRead.removed > 0 && p.toRead.removed === 0) celebrate(document.getElementById('lines-removed'))
-  }, [p, ready, key, toast])
+  }, [p, whole, ready, key, scope, toast])
 }

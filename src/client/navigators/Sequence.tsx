@@ -8,9 +8,10 @@ interface Props {
   placement: 'panel' | 'timeline'
   onSelect(range: Range): void
   onToggleDetails(): void
+  progress?: ({ added: number; removed: number; done: boolean } | undefined)[]
 }
 
-export function Sequence({ navigator, items, range: [from, to], placement, onSelect, onToggleDetails }: Props) {
+export function Sequence({ navigator, items, range: [from, to], placement, onSelect, onToggleDetails, progress }: Props) {
   const ranged = navigator.select === 'range'
   const pick = (i: number, extend: boolean) => onSelect(ranged && extend ? [Math.min(from, i), Math.max(to, i)] : [i, i])
   const only = (i: number) => from === i && to === i
@@ -46,12 +47,30 @@ export function Sequence({ navigator, items, range: [from, to], placement, onSel
                 onClick={(e) => click(i, e.shiftKey)}
               >
                 <Truncate text={item.label} className="label" />
-                <span className="detail">{item.detail}</span>
+                <span className="detail-row">
+                  <span className="detail">{item.detail}</span>
+                  <ItemProgress p={progress?.[i]} />
+                </span>
               </button>
             </li>
           )
         })}
       </ol>
     </nav>
+  )
+}
+
+function ItemProgress({ p }: { p?: { added: number; removed: number; done: boolean } }) {
+  if (!p) return null
+  if (p.done)
+    return (
+      <span className="item-progress done" title="Everything here reviewed">
+        ✓
+      </span>
+    )
+  return (
+    <span className="item-progress" title="Lines still to read here">
+      <span className="added">+{p.added}</span> <span className="removed">−{p.removed}</span>
+    </span>
   )
 }

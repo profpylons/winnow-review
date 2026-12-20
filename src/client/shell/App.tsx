@@ -1,5 +1,6 @@
 import type { CodeViewHandle } from '@pierre/diffs/react'
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { WORKTREE } from '../../core/changeset'
 import type { Draft } from '../../core/feedback'
 import { progress } from '../../core/progress'
 import { isShown, type ShowOnly } from '../../core/rules'
@@ -11,7 +12,7 @@ import { Splitter } from '../parts/Splitter'
 import { Toasts, useToasts } from '../parts/Toasts'
 import { Truncate } from '../parts/Truncate'
 import { FeedbackPanel } from '../feedback/Panel'
-import { useChangeSet, useDrafts, useFiles, useMarks, useStoredState, useThreads, useUrlState, type ReviewFile, type Scope } from '../session'
+import { useChangeSet, useDrafts, useFilesFor, useMarks, useStoredState, useThreads, useUrlState, type ReviewFile, type Scope } from '../session'
 import { strategiesFor } from '../strategies'
 import type { Feedback, Meta } from '../viewers/Diff'
 import { VIEWERS } from '../viewers'
@@ -32,7 +33,7 @@ const parseRanges = (param: string): Record<string, Range> =>
 
 export function App() {
   const [changeSet, error] = useChangeSet()
-  const [marks, setMarks, marksLoaded] = useMarks(changeSet?.key)
+  const [marks, setMarks, marksLoaded, reviewedHead] = useMarks(changeSet?.key)
   const [toasts, toast, dismiss] = useToasts()
   const [strategyId, setStrategyId] = useUrlState('s')
   const [rangeParam, setRangeParam] = useUrlState('r')
@@ -48,8 +49,9 @@ export function App() {
   const [detailsHidden, setDetailsHidden] = useState(false)
   const [openDetails, setOpenDetails] = useState<Set<string>>(new Set())
 
-  const strategies = useMemo(() => strategiesFor(changeSet?.strategies ?? []), [changeSet?.strategies])
-  const strategy = strategies.find((s) => s.id === strategyId) ?? strategies[0]
+  const strategies = useMemo(() => (changeSet ? strategiesFor(changeSet, changeSet.strategies) : []), [changeSet])
+  const strategy =
+    strategies.find((s) => s.id === strategyId) ?? strategies.find((s) => s.id === 'stack') ?? strategies[0] ?? { id: '', title: '', navigation: [], review: ['diff'] }
   const showOnly: ShowOnly = useMemo(() => ({ folders: folders ? folders.split(',') : [], query }), [folders, query])
 
   // Sequence navigators narrow the scope in order; the tree then navigates within it.
@@ -63,7 +65,7 @@ export function App() {
       if (!changeSet || navigator.shape !== 'sequence') continue
       const items = navigator.items(changeSet)
       if (!items.length) continue
-      const [from, to] = ranges[id] ?? navigator.initial(items)
+      const [from, to] = ranges[id] ?? navigator.initial(changeSet)
       const range: Range = [Math.min(from, items.length - 1), Math.min(to, items.length - 1)]
       const narrowed = navigator.narrow(changeSet, range)
       scope = narrowed.scope
@@ -77,21 +79,49 @@ export function App() {
   const detailIds = details.map((d) => d.id).join()
   useEffect(() => setOpenDetails(new Set(details.length === 1 ? [details[0].id] : [])), [detailIds])
 
-  const allFiles = useFiles(changeSet && { base: changeSet.base, head: changeSet.head }, changeSet, marks)
-  const files = useFiles(scope, changeSet, marks)
+  // Each sequence item's own scope, for the progress shown in its box.
+  const itemScopes = useMemo(() => (changeSet ? placed.flatMap((p) => p.items.map((_, i) => p.navigator.narrow(changeSet, [i, i]).scope)) : []), [placed, changeSet])
+  // What changed since the head the marks were last saved against; the working tree has no such head.
+  const sinceReview = changeSet && reviewedHead && reviewedHead !== changeSet.head && changeSet.head !== WORKTREE ? { base: reviewedHead, head: changeSet.head } : undefined
+  const [allFiles, files, changedFiles, ...itemFiles] = useFilesFor(
+    [changeSet && { base: changeSet.base, head: changeSet.head }, scope, sinceReview, ...itemScopes],
+    changeSet,
+    marks,
+  )
+  const changed = useMemo(
+    () => (changeSet?.head === WORKTREE ? undefined : new Set(sinceReview ? (changedFiles ?? []).map((f) => f.path) : [])),
+    [changedFiles, sinceReview?.base, changeSet?.head],
+  )
+  const itemProgress = useMemo(() => {
+    let i = 0
+    return Object.fromEntries(
+      placed.map((p) => [
+        p.navigator.id,
+        p.items.map(() => {
+          const f = itemFiles[i++]
+          if (!f) return undefined
+          const { toRead, total } = progress(f, marks)
+          return { ...toRead, done: total.files > 0 && toRead.files === 0 }
+        }),
+      ]),
+    )
+  }, [placed, itemFiles, marks])
   const shown = useMemo(() => files?.filter((f) => isShown(f.path, showOnly)) ?? [], [files, showOnly])
   const shownPaths = useMemo(() => new Set(shown.map((f) => f.path)), [shown])
   const threads = useThreads(scope, !!changeSet?.canSubmit, threadsVersion)
-  const progressNow = useMemo(() => allFiles && progress(allFiles, marks), [allFiles, marks])
-  useCelebrations(progressNow, marksLoaded, changeSet?.key, toast)
+  // The header and change map count the selected range; opening toasts speak for the whole change set.
+  const progressNow = useMemo(() => files && progress(files, marks), [files, marks])
+  const progressAll = useMemo(() => allFiles && (!sinceReview || changedFiles) ? progress(allFiles, marks, changed) : undefined, [allFiles, marks, changed, sinceReview, changedFiles])
+  useCelebrations(progressNow, progressAll, marksLoaded, changeSet?.key, scope && `${scope.base}..${scope.head}`, toast)
   const feedback: Feedback = useMemo(
     () => ({
       drafts,
       threads,
+      stacked: !!changeSet?.stack,
       save: (d: Draft) => setDrafts(drafts.some((x) => x.id === d.id) ? drafts.map((x) => (x.id === d.id ? d : x)) : [...drafts, d]),
       remove: (id: string) => setDrafts(drafts.filter((x) => x.id !== id)),
     }),
-    [drafts, threads, setDrafts],
+    [drafts, threads, setDrafts, changeSet?.stack],
   )
 
   if (error) return <div className="status">Could not load the change set: {error}</div>
@@ -118,6 +148,7 @@ export function App() {
       navigator={p.navigator}
       items={p.items}
       range={p.range}
+      progress={itemProgress[p.navigator.id]}
       placement={p.placement}
       onSelect={(r) => setRange(p.navigator.id, r)}
       onToggleDetails={() => toggleDetails(p)}
@@ -159,7 +190,7 @@ export function App() {
           Feedback
         </button>
       </header>
-      <ChangeMap files={allFiles} onOpen={(path) => viewer.current?.scrollTo({ type: 'item', id: path, align: 'start' })} />
+      <ChangeMap files={files} onOpen={(path) => viewer.current?.scrollTo({ type: 'item', id: path, align: 'start' })} />
       {placed.filter((p) => p.placement === 'timeline').map(sequence)}
       <div className="body">
         {panelOpen && (
