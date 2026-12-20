@@ -29,7 +29,8 @@ export interface Progress {
   kept: Tally // reviewed by you, and unchanged since
 }
 
-export function progress(files: FileLines[], marks: Marks): Progress {
+/** `changed`: paths changed since the head last reviewed against; without it, any earlier review of a file reopens it. */
+export function progress(files: FileLines[], marks: Marks, changed?: Set<string>): Progress {
   const mine = (f: FileLines) => marks[f.path]?.[f.blob]
   const done = files.filter((f) => isReviewed(f.path, f.blob, f.cls, marks))
   const left = files.filter((f) => !done.includes(f))
@@ -37,7 +38,7 @@ export function progress(files: FileLines[], marks: Marks): Progress {
     total: tally(files),
     toRead: tally(left),
     setAside: tally(done.filter((f) => mine(f) === undefined)),
-    reopened: tally(left.filter((f) => mine(f) === undefined && Object.values(marks[f.path] ?? {}).some(Boolean))),
+    reopened: tally(left.filter((f) => mine(f) === undefined && (changed?.has(f.path) ?? true) && Object.values(marks[f.path] ?? {}).some(Boolean))),
     kept: tally(done.filter((f) => mine(f) === true)),
   }
 }

@@ -22,6 +22,7 @@ export interface Draft {
 
 export interface Post {
   id: string
+  pr?: number // in a stack, the pull request it belongs to
   author: string
   date: string
   html: string // GitHub-rendered and sanitised
@@ -31,6 +32,7 @@ export interface Post {
 
 export interface Thread {
   id: string
+  pr?: number // in a stack, the pull request it belongs to
   path: string
   side: Side
   start: number
@@ -42,6 +44,7 @@ export interface Thread {
 export type Verdict = 'comment' | 'approve' | 'request-changes'
 
 export interface Placement {
+  pr: number // the pull request the comment goes to
   start: number
   end: number
 }
