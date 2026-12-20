@@ -37,6 +37,30 @@ export const jira = () => ({
 
 `key` names the change set's stored review marks, so keep it stable for the same change. A source may also provide `watch(repo, onChange)`; the built-in working-tree source uses it to refresh the view.
 
+## Language
+
+Says which files are tests and what they test, for the Code → tests and Tests → code strategies. It is data only: matching paths and reading import specifiers.
+
+```js
+// Go: foo_test.go tests foo.go in the same package.
+export const golang = () => ({
+  name: 'go',
+  languages: [
+    {
+      id: 'go',
+      matches: (path) => path.endsWith('.go'),
+      isTest: (path) => path.endsWith('_test.go'),
+      isSupport: (path) => path.includes('/testdata/'),          // optional: helpers whose imports count as the test's own
+      sourceCandidates: (test) => [test.replace(/_test\.go$/, '.go')],
+      imports: (text) => [...text.matchAll(/^\s*"([^"]+)"/gm)].map((m) => m[1]),
+      resolve: (spec, from, files) => undefined,                // module paths to repository files, if you map them
+    },
+  ],
+})
+```
+
+`sourceCandidates` names files a test may be named after; only those in the repository pair. `resolve` turns an import into a repository path, or `undefined` for anything outside it.
+
 ## Review host
 
 Serves a pull request's threads and conversation, and receives the review. A diff source links its change set to a host by setting `pullRequest: { host, repo, number }`; the built-in `github` source and host do this through `gh`.

@@ -13,6 +13,8 @@ A review **strategy** combines what a reviewer needs to work through a change:
 | Files | file tree | diff |
 | Commits | commits (timeline, range) → file tree | diff |
 | Stack | pull requests (timeline, range) → file tree | diff |
+| Code → tests | changed sources (panel) → file tree | paired |
+| Tests → code | changed tests (panel) → file tree | paired |
 
 Strategies are plain data (`Strategy` in `src/core/changeset.ts`), so a config plugin can add one that recombines existing pieces.
 
@@ -40,6 +42,12 @@ A diff source turns the command-line argument into a `ChangeSet`: base, head, co
 - **Threads** from the review host are counted at the PR head and mapped the same way into any narrower view, such as one commit.
 - **Submit** sends one review: placed comments, the summary plus general comments as its body, and the verdict. Agent instructions stay local.
 
+## Test pairing
+
+- `Language` plugins (`src/core/pairing.ts`; built in: `src/plugins/typescript.ts`, `python.ts`) say which files are tests or test support, which sources a test is named after, and what a file imports. `pairTests` pairs every test in the repository at head with the sources it is named after or imports; imports of support files (helpers in a test folder, `conftest.py`) count as the importing test's own.
+- The server reads all test and support files through one `git cat-file --batch` and caches the result per review (`/api/pairs`). Changed sources exclude tooling such as `*.config.ts`.
+- A pairing navigator's `narrow` returns a **focus**: the selected file and its partners. The paired viewer shows it as columns; the header, change map and timeline progress count the focused files in the change.
+
 ## Stacks
 
 - The GitHub source lists open pull requests and follows base branch → head branch both ways from the one opened (`stackOf`, `src/plugins/github.ts`); a fork in the stack stops the climb. The change set then spans the whole stack, with each member's own `base..head` in `ChangeSet.stack`.
@@ -64,6 +72,8 @@ A diff source turns the command-line argument into a `ChangeSet`: base, head, co
 | `GET /api/changeset` | the change set and plugin strategies |
 | `GET /api/diff?base&head` | unified diff; both must be full commit shas or `WORKTREE` |
 | `GET`/`PUT /api/marks` | review marks for this change set, with the head they were last saved against (`.git/winnow/marks.json`) |
+| `GET /api/pairs` | test ↔ source pairs at head, with the changed sources and tests |
+| `GET /api/file?path` | a file at the review's head; only files of the review |
 | `GET /api/events` | server-sent `change` events when the working tree changes |
 | `GET`/`PUT /api/drafts` | drafts for this change set |
 | `GET /api/threads?base&head` | host threads mapped into base..head |
