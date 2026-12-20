@@ -37,6 +37,27 @@ export const jira = () => ({
 
 `key` names the change set's stored review marks, so keep it stable for the same change. A source may also provide `watch(repo, onChange)`; the built-in working-tree source uses it to refresh the view.
 
+## Review host
+
+Serves a pull request's threads and conversation, and receives the review. A diff source links its change set to a host by setting `pullRequest: { host, repo, number }`; the built-in `github` source and host do this through `gh`.
+
+```js
+export const forge = () => ({
+  name: 'forge',
+  hosts: [
+    {
+      name: 'forge',
+      threads: async (pr, repo) => [],      // { id, path, side, start, end, posts, outdated }, lines counted at the PR head
+      conversation: async (pr, repo) => [], // { id, author, date, html, url, label? }; html must already be sanitised
+      async submit(pr, repo, { commit, body, verdict, comments }) {
+        // comments: { path, side, start, end, body }, already placed on the PR's own diff
+        return { url: 'https://forge.example/review/1' }
+      },
+    },
+  ],
+})
+```
+
 ## Strategy
 
 A strategy is plain data: the navigators to chain, with their placement, and the viewers to offer. It can only use pieces that exist in this build; a strategy naming an unknown piece is left out.

@@ -33,6 +33,8 @@ Pull requests are fetched into the clone's `.git` (`pull/<n>/head` and the base 
 - **Strategies**: Files reviews the whole change; Commits steps through commits on the timeline (shift-click or shift + arrow keys to select a range), with each commit's message under Details.
 - **Reviewed**: tick a file, or use a folder's menu (right-click or `…`), to mark it reviewed. Lockfiles and generated files (`.gitattributes` `linguist-generated` and common patterns) start reviewed; untick to read them. A mark lapses when the file changes. The header counts lines still to review.
 - **Showing only**: the filter box (text or a glob such as `**/*.test.ts`) or a folder's "Show only this folder" narrows what is shown without changing the counts.
+- **Feedback**: the + beside a line number (drag across numbers for a range) adds a comment or an agent instruction as a draft. Drafts are kept in `.git/winnow/drafts.json` until you act on them.
+- **Feedback panel** (header button): on a pull request, the PR conversation and the batch of drafts. Submit sends every comment as one GitHub review with your summary and verdict; a comment made in the commits view is moved to its line at the PR head, and one whose line no longer exists is flagged until you post it as a general comment or discard it. Agent instructions are never posted: "Copy for AI agent" puts them on the clipboard as a prompt with file and line references. Without a pull request the drafts are notes, and all of them can be copied.
 - The navigator panel collapses from the header button and resizes by dragging its edge or with arrow keys on it.
 
 ## Configure
@@ -43,6 +45,7 @@ An optional `winnow.config.js` at the repository root adds plugins; see [docs/pl
 
 - `No git remote points at owner/repo`: add a remote for the PR's repository.
 - `No default branch found`: run with an explicit range, such as `main...HEAD`.
+- Submitting fails with GitHub's message, for example when approving your own pull request.
 
 ## Develop
 
