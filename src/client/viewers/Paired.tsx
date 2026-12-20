@@ -49,7 +49,7 @@ export function PairedViewer(props: ViewerProps) {
                   <Truncate text={col.path} className="code" />
                 </div>
                 <div className="column-body">
-                  {changed ? <DiffViewer {...props} files={[changed]} details={[]} ref={i === 0 ? props.ref : null} /> : <ExistingFile path={col.path} />}
+                  {changed ? <DiffViewer {...props} files={[changed]} details={[]} onCurrent={undefined} ref={i === 0 ? props.ref : null} /> : <ExistingFile path={col.path} />}
                 </div>
               </section>
               <Splitter label={`Resize ${col.path}`} value={width} min={320} max={1600} onChange={(w) => setWidths({ ...widths, [i]: w })} />

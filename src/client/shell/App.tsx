@@ -42,6 +42,7 @@ export function App() {
   const [rangeParam, setRangeParam] = useUrlState('r')
   const [folders, setFolders] = useUrlState('only')
   const [query, setQuery] = useUrlState('q')
+  const [current, setCurrent] = useUrlState('f')
   const [panelOpen, setPanelOpen] = useStoredState('panelOpen', true)
   const [panelWidth, setPanelWidth] = useStoredState('panelWidth', 260)
   const [diffStyle, setDiffStyle] = useStoredState<'unified' | 'split'>('diffStyle', 'unified')
@@ -71,7 +72,9 @@ export function App() {
       if (!changeSet || navigator.shape !== 'sequence') continue
       const items = navigator.items(changeSet, navData)
       if (!items.length) continue
-      const [from, to] = ranges[id] ?? navigator.initial(changeSet)
+      // A one-item list opens on the current file when it lists it, so strategies agree on what is in view.
+      const listed = navigator.select === 'one' && current ? items.findIndex((item) => item.id === current) : -1
+      const [from, to] = listed >= 0 ? [listed, listed] : (ranges[id] ?? navigator.initial(changeSet))
       const range: Range = [Math.min(from, items.length - 1), Math.min(to, items.length - 1)]
       const narrowed = navigator.narrow(changeSet, range, navData)
       scope = narrowed.scope
@@ -80,11 +83,16 @@ export function App() {
       placed.push({ navigator, items, range, placement })
     }
     return { scope, details, placed, focus }
-  }, [changeSet, strategy, rangeParam, navData])
+  }, [changeSet, strategy, rangeParam, navData, current])
 
   useEffect(() => {
     if (changeSet) document.title = `${changeSet.title} · winnow-review`
   }, [changeSet?.title])
+
+  // The file in view is shared by every strategy; a pairing list's first selection sets it when nothing has.
+  useEffect(() => {
+    if (focus?.selected && !current) setCurrent(focus.selected)
+  }, [focus?.selected])
 
   // A single selection opens its description; a range starts collapsed.
   const detailIds = details.map((d) => d.id).join()
@@ -122,6 +130,12 @@ export function App() {
       ]),
     )
   }, [placed, itemFiles, itemNarrowed, marks])
+  // Once a strategy's files are in, bring the current file into view.
+  useEffect(() => {
+    if (!current) return
+    let frame = requestAnimationFrame(() => (frame = requestAnimationFrame(() => viewer.current?.scrollTo({ type: 'item', id: current, align: 'start' }))))
+    return () => cancelAnimationFrame(frame)
+  }, [strategy.id, !!files])
   const shown = useMemo(() => files?.filter((f) => isShown(f.path, showOnly)) ?? [], [files, showOnly])
   const shownPaths = useMemo(() => new Set(shown.map((f) => f.path)), [shown])
   const threads = useThreads(scope, !!changeSet?.canSubmit, threadsVersion)
@@ -159,6 +173,15 @@ export function App() {
     setOpenDetails((open) => new Set([...open, items[from].id]))
     requestAnimationFrame(() => viewer.current?.scrollTo({ type: 'position', position: 0 }))
   }
+  const open = (path: string) => {
+    setCurrent(path)
+    // In a pairing strategy, a listed file becomes the selection; otherwise the review area scrolls to it.
+    for (const p of placed) {
+      const i = p.navigator.select === 'one' ? p.items.findIndex((item) => item.id === path) : -1
+      if (i >= 0) return setRange(p.navigator.id, [i, i])
+    }
+    viewer.current?.scrollTo({ type: 'item', id: path, align: 'start' })
+  }
   const sequence = (p: Placed) => (
     <Sequence
       key={p.navigator.id}
@@ -167,7 +190,10 @@ export function App() {
       range={p.range}
       progress={itemProgress[p.navigator.id]}
       placement={p.placement}
-      onSelect={(r) => setRange(p.navigator.id, r)}
+      onSelect={(r) => {
+        setRange(p.navigator.id, r)
+        if (p.navigator.select === 'one') setCurrent(p.items[r[0]].id)
+      }}
       onToggleDetails={() => toggleDetails(p)}
     />
   )
@@ -208,7 +234,7 @@ export function App() {
           Feedback
         </button>
       </header>
-      <ChangeMap files={selected} onOpen={(path) => viewer.current?.scrollTo({ type: 'item', id: path, align: 'start' })} />
+      <ChangeMap files={selected} onOpen={open} />
       {placed.filter((p) => p.placement === 'timeline').map(sequence)}
       <div className="body">
         {panelOpen && (
@@ -225,7 +251,8 @@ export function App() {
                 showOnly={showOnly}
                 onShowOnly={(s) => (setFolders(s.folders.join(',')), setQuery(s.query))}
                 onMark={markFiles}
-                onOpen={(path) => viewer.current?.scrollTo({ type: 'item', id: path, align: 'start' })}
+                onOpen={open}
+                current={focus?.selected ?? current}
               />
             </aside>
             <Splitter label="Resize navigator panel" value={panelWidth} min={180} max={640} onChange={setPanelWidth} />
@@ -255,6 +282,7 @@ export function App() {
           </div>
           <Viewer
             focus={focus}
+            onCurrent={(path) => path !== current && setCurrent(path)}
             ref={viewer}
             files={shown}
             details={detailsHidden ? [] : details}

@@ -14,16 +14,17 @@ interface Props {
   onShowOnly(showOnly: ShowOnly): void
   onMark(files: ReviewFile[], reviewed: boolean, from: DOMRect): void
   onOpen(path: string): void
+  current?: string // the file in view, highlighted here
 }
 
 // Files that are not shown reuse the tree's dimmed `ignored` status.
 const statusOf = (files: ReviewFile[], shown: Set<string>): GitStatusEntry[] =>
   files.map((f) => ({ path: f.path, status: shown.has(f.path) ? STATUS[f.diff.type] : 'ignored' }))
 
-export function Tree({ files, shown, showOnly, onShowOnly, onMark, onOpen }: Props) {
+export function Tree({ files, shown, showOnly, onShowOnly, onMark, onOpen, current }: Props) {
   const paths = useMemo(() => files.map((f) => f.path), [files])
-  const latest = useRef({ files, onOpen })
-  latest.current = { files, onOpen }
+  const latest = useRef({ files, onOpen, highlighting: false })
+  latest.current = { ...latest.current, files, onOpen }
 
   // Read through a ref: the tree keeps the callbacks it was created with.
   const reviewedRow = (path: string, kind: 'directory' | 'file') => {
@@ -49,12 +50,22 @@ export function Tree({ files, shown, showOnly, onShowOnly, onMark, onOpen }: Pro
     renderRowDecoration: ({ item }) =>
       reviewedRow(item.path, item.kind) ? { text: '✓', title: item.kind === 'directory' ? 'Everything inside reviewed' : 'Reviewed' } : null,
     onSelectionChange: (selected) => {
+      // Highlighting the current file selects it too; only a reader's own selection opens a file.
+      if (latest.current.highlighting) return
       if (selected.length === 1 && latest.current.files.some((f) => f.path === selected[0])) latest.current.onOpen(selected[0])
     },
   })
 
   const pathKey = paths.join('\n')
   useEffect(() => model.resetPaths(paths), [model, pathKey])
+  useEffect(() => {
+    if (!current || !paths.includes(current)) return
+    latest.current.highlighting = true
+    for (const p of model.getSelectedPaths()) if (p !== current) model.getItem(p)?.deselect()
+    if (!model.getItem(current)?.isSelected()) model.getItem(current)?.select()
+    latest.current.highlighting = false
+    model.scrollToPath(current)
+  }, [model, current, pathKey])
   useEffect(() => {
     model.setGitStatus(statusOf(files, shown))
     // setGitStatus skips unchanged statuses; setComposition always repaints, picking up changed ✓ decorations.

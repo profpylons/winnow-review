@@ -54,6 +54,10 @@ A diff source turns the command-line argument into a `ChangeSet`: base, head, co
 - **Routing** (`place`, `src/server/feedback.ts`): an added line walks back through the pull requests until one's base lacks it, which is the pull request that added it; a removed line walks forward until one's diff drops it. A single pull request is a stack of one.
 - Threads and conversation are gathered from every member and labelled with their pull request.
 
+## The file in view
+
+One value in the shell, `current` (the address's `f=`), says which file the reviewer is on. Writers: the diff viewer as it scrolls (the file at the top), clicks in the tree or change map, and picks in a pairing list. Readers: the tree highlights it, a pairing list selects it when it lists it, and a strategy switch scrolls the review area to it. The tree ignores selection events from its own highlighting, so following the scroll never moves the diff.
+
 ## Layout names
 
 - **Navigator panel**: the left column, resizable and fully collapsible.

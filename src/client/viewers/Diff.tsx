@@ -40,6 +40,7 @@ export interface ViewerProps {
   feedback: Feedback
   onMark(file: ReviewFile, reviewed: boolean, from: DOMRect): void
   focus?: Focus
+  onCurrent?(path: string): void // the file at the top of the view, as it scrolls
   ref: Ref<CodeViewHandle<Meta, undefined>>
 }
 
@@ -58,7 +59,8 @@ function lineText(diff: FileDiffMetadata, side: Side, line: number): string | un
   }
 }
 
-export function DiffViewer({ files, details, openDetails, onToggleDetail, onCloseDetails, diffStyle, scope, feedback, onMark, ref }: ViewerProps) {
+export function DiffViewer({ files, details, openDetails, onToggleDetail, onCloseDetails, diffStyle, scope, feedback, onMark, onCurrent, ref }: ViewerProps) {
+  const frame = useRef(0)
   const [selected, setSelected] = useState<CodeViewLineSelection | null>(null)
   const [pending, setPending] = useState<Anchor>()
   const [editing, setEditing] = useState<string>()
@@ -123,6 +125,20 @@ export function DiffViewer({ files, details, openDetails, onToggleDetail, onClos
       style={{ height: '100%', overflowY: 'auto' }}
       selectedLines={selected}
       onSelectedLinesChange={setSelected}
+      onScroll={(top, view) => {
+        if (!onCurrent) return
+        cancelAnimationFrame(frame.current)
+        frame.current = requestAnimationFrame(() => {
+          let at: string | undefined
+          for (const f of files) {
+            const y = view.getTopForItem(f.path)
+            if (y === undefined) continue
+            if (y > top + 48) break
+            at = f.path
+          }
+          if (at) onCurrent(at)
+        })
+      }}
       renderCodeViewHeader={() =>
         details.length > 0 && <Details details={details} open={openDetails} onToggle={onToggleDetail} onClose={onCloseDetails} />
       }

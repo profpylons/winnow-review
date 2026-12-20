@@ -34,7 +34,7 @@ The browser opens at the review's address, shaped like GitHub's, which you can e
 | `/<owner>/<repo>/pull/1234` | pull request #1234 (GitHub's `/files` and `/commits` suffixes are ignored) |
 | `/<owner>/<repo>/compare/main...feature` | a range |
 
-`?s=`, `?r=`, `?only=` and `?q=` after the address keep the strategy, selection and filter.
+`?s=`, `?r=`, `?f=`, `?only=` and `?q=` after the address keep the strategy, selection, file in view and filter.
 
 Pull requests are fetched into the clone's `.git` (`pull/<n>/head` and the base branch); the working tree is never written. Review marks are kept in `.git/winnow/marks.json`.
 
@@ -48,6 +48,7 @@ Pull requests are fetched into the clone's `.git` (`pull/<n>/head` and the base 
 - **Showing only**: the filter box (text or a glob such as `**/*.test.ts`) or a folder's "Show only this folder" narrows what is shown without changing the counts.
 - **Feedback**: the + beside a line number (drag across numbers for a range) adds a comment or an agent instruction as a draft. Drafts are kept in `.git/winnow/drafts.json` until you act on them.
 - **Feedback panel** (header button): on a pull request, the PR conversation and the batch of drafts. Submit sends every comment as one GitHub review with your summary and verdict; in a stack each comment goes to the pull request that added (or removed) its line, one review per pull request, and the summary and verdict go to the one you opened; a comment made in the commits view is moved to its line at the PR head, and one whose line no longer exists is flagged until you post it as a general comment or discard it. Agent instructions are never posted: "Copy for AI agent" puts them on the clipboard as a prompt with file and line references. Without a pull request the drafts are notes, and all of them can be copied.
+- **The file in view** is shared by every strategy: scrolling, clicking a file in the tree or on the change map, or picking one in Code → tests or Tests → code makes it current; the tree highlights it, and switching strategy opens on it. It is kept in the address as `f=`.
 - The navigator panel collapses from the header button and resizes by dragging its edge or with arrow keys on it.
 
 ## Configure
