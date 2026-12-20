@@ -4,7 +4,7 @@ import { WORKTREE } from '../../core/changeset'
 import type { Draft } from '../../core/feedback'
 import { progress } from '../../core/progress'
 import { isShown, type ShowOnly } from '../../core/rules'
-import { NAVIGATORS, type Detail, type NavItem, type Range, type SequenceNavigator } from '../navigators'
+import { NAVIGATORS, type Detail, type Focus, type NavData, type NavItem, type Range, type SequenceNavigator } from '../navigators'
 import { Sequence } from '../navigators/Sequence'
 import { Tree } from '../navigators/Tree'
 import { hop } from '../parts/motion'
@@ -12,10 +12,11 @@ import { Splitter } from '../parts/Splitter'
 import { Toasts, useToasts } from '../parts/Toasts'
 import { Truncate } from '../parts/Truncate'
 import { FeedbackPanel } from '../feedback/Panel'
-import { useChangeSet, useDrafts, useFilesFor, useMarks, useStoredState, useThreads, useUrlState, type ReviewFile, type Scope } from '../session'
+import { useChangeSet, useDrafts, useFilesFor, useMarks, usePairs, useStoredState, useThreads, useUrlState, type ReviewFile, type Scope } from '../session'
 import { strategiesFor } from '../strategies'
 import type { Feedback, Meta } from '../viewers/Diff'
 import { VIEWERS } from '../viewers'
+import { WorkerPool } from '../viewers/WorkerPool'
 import { ChangeMap } from './ChangeMap'
 import { Stats } from './Stats'
 import { useCelebrations } from './useCelebrations'
@@ -26,6 +27,8 @@ interface Placed {
   range: Range
   placement: 'panel' | 'timeline'
 }
+
+const inFocus = (focus: Focus, path: string) => path === focus.selected || focus.partners.some((p) => p.path === path)
 
 // URL form: r=commits:0-2,stack:1-3
 const parseRanges = (param: string): Record<string, Range> =>
@@ -49,31 +52,35 @@ export function App() {
   const [detailsHidden, setDetailsHidden] = useState(false)
   const [openDetails, setOpenDetails] = useState<Set<string>>(new Set())
 
-  const strategies = useMemo(() => (changeSet ? strategiesFor(changeSet, changeSet.strategies) : []), [changeSet])
+  const pairs = usePairs(changeSet)
+  const navData: NavData = useMemo(() => ({ pairs }), [pairs])
+  const strategies = useMemo(() => (changeSet ? strategiesFor(changeSet, changeSet.strategies, navData) : []), [changeSet, navData])
   const strategy =
     strategies.find((s) => s.id === strategyId) ?? strategies.find((s) => s.id === 'stack') ?? strategies[0] ?? { id: '', title: '', navigation: [], review: ['diff'] }
   const showOnly: ShowOnly = useMemo(() => ({ folders: folders ? folders.split(',') : [], query }), [folders, query])
 
   // Sequence navigators narrow the scope in order; the tree then navigates within it.
-  const { scope, details, placed } = useMemo(() => {
+  const { scope, details, placed, focus } = useMemo(() => {
     const ranges = parseRanges(rangeParam)
     let scope: Scope | undefined = changeSet && { base: changeSet.base, head: changeSet.head }
+    let focus: Focus | undefined
     const details: Detail[] = []
     const placed: Placed[] = []
     for (const { navigator: id, placement = 'panel' } of strategy.navigation) {
       const navigator = NAVIGATORS[id]
       if (!changeSet || navigator.shape !== 'sequence') continue
-      const items = navigator.items(changeSet)
+      const items = navigator.items(changeSet, navData)
       if (!items.length) continue
       const [from, to] = ranges[id] ?? navigator.initial(changeSet)
       const range: Range = [Math.min(from, items.length - 1), Math.min(to, items.length - 1)]
-      const narrowed = navigator.narrow(changeSet, range)
+      const narrowed = navigator.narrow(changeSet, range, navData)
       scope = narrowed.scope
+      focus = narrowed.focus ?? focus
       details.push(...narrowed.details)
       placed.push({ navigator, items, range, placement })
     }
-    return { scope, details, placed }
-  }, [changeSet, strategy, rangeParam])
+    return { scope, details, placed, focus }
+  }, [changeSet, strategy, rangeParam, navData])
 
   useEffect(() => {
     if (changeSet) document.title = `${changeSet.title} · winnow-review`
@@ -84,7 +91,11 @@ export function App() {
   useEffect(() => setOpenDetails(new Set(details.length === 1 ? [details[0].id] : [])), [detailIds])
 
   // Each sequence item's own scope, for the progress shown in its box.
-  const itemScopes = useMemo(() => (changeSet ? placed.flatMap((p) => p.items.map((_, i) => p.navigator.narrow(changeSet, [i, i]).scope)) : []), [placed, changeSet])
+  const itemNarrowed = useMemo(
+    () => (changeSet ? placed.flatMap((p) => p.items.map((_, i) => p.navigator.narrow(changeSet, [i, i], navData))) : []),
+    [placed, changeSet, navData],
+  )
+  const itemScopes = useMemo(() => itemNarrowed.map((n) => n.scope), [itemNarrowed])
   // What changed since the head the marks were last saved against; the working tree has no such head.
   const sinceReview = changeSet && reviewedHead && reviewedHead !== changeSet.head && changeSet.head !== WORKTREE ? { base: reviewedHead, head: changeSet.head } : undefined
   const [allFiles, files, changedFiles, ...itemFiles] = useFilesFor(
@@ -102,21 +113,23 @@ export function App() {
       placed.map((p) => [
         p.navigator.id,
         p.items.map(() => {
+          const { focus } = itemNarrowed[i]
           const f = itemFiles[i++]
           if (!f) return undefined
-          const { toRead, total } = progress(f, marks)
+          const { toRead, total } = progress(focus ? f.filter((x) => inFocus(focus, x.path)) : f, marks)
           return { ...toRead, done: total.files > 0 && toRead.files === 0 }
         }),
       ]),
     )
-  }, [placed, itemFiles, marks])
+  }, [placed, itemFiles, itemNarrowed, marks])
   const shown = useMemo(() => files?.filter((f) => isShown(f.path, showOnly)) ?? [], [files, showOnly])
   const shownPaths = useMemo(() => new Set(shown.map((f) => f.path)), [shown])
   const threads = useThreads(scope, !!changeSet?.canSubmit, threadsVersion)
-  // The header and change map count the selected range; opening toasts speak for the whole change set.
-  const progressNow = useMemo(() => files && progress(files, marks), [files, marks])
+  // The header and change map count the selection: a range, or a focused file with its partners in the change.
+  const selected = useMemo(() => (focus ? files?.filter((f) => inFocus(focus, f.path)) : files), [files, focus])
+  const progressNow = useMemo(() => selected && progress(selected, marks), [selected, marks])
   const progressAll = useMemo(() => allFiles && (!sinceReview || changedFiles) ? progress(allFiles, marks, changed) : undefined, [allFiles, marks, changed, sinceReview, changedFiles])
-  useCelebrations(progressNow, progressAll, marksLoaded, changeSet?.key, scope && `${scope.base}..${scope.head}`, toast)
+  useCelebrations(progressNow, progressAll, marksLoaded, changeSet?.key, scope && `${scope.base}..${scope.head}:${focus?.selected ?? ''}`, toast)
   const feedback: Feedback = useMemo(
     () => ({
       drafts,
@@ -129,7 +142,7 @@ export function App() {
   )
 
   if (error) return <div className="status">Could not load the change set: {error}</div>
-  if (!changeSet || !files || !allFiles || !scope || !progressNow) return <div className="status">Loading…</div>
+  if (!changeSet || !files || !selected || !allFiles || !scope || !progressNow) return <div className="status">Loading…</div>
 
   const markFiles = (marked: ReviewFile[], reviewed: boolean, from?: DOMRect) => {
     const open = marked.filter((f) => f.reviewed !== reviewed)
@@ -161,6 +174,7 @@ export function App() {
   const Viewer = VIEWERS[strategy.review[0]].Component
 
   return (
+    <WorkerPool>
     <div className="shell">
       <header>
         <button
@@ -194,7 +208,7 @@ export function App() {
           Feedback
         </button>
       </header>
-      <ChangeMap files={files} onOpen={(path) => viewer.current?.scrollTo({ type: 'item', id: path, align: 'start' })} />
+      <ChangeMap files={selected} onOpen={(path) => viewer.current?.scrollTo({ type: 'item', id: path, align: 'start' })} />
       {placed.filter((p) => p.placement === 'timeline').map(sequence)}
       <div className="body">
         {panelOpen && (
@@ -240,6 +254,7 @@ export function App() {
             </span>
           </div>
           <Viewer
+            focus={focus}
             ref={viewer}
             files={shown}
             details={detailsHidden ? [] : details}
@@ -264,5 +279,6 @@ export function App() {
         />
       )}
     </div>
+    </WorkerPool>
   )
 }

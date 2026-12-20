@@ -1,5 +1,4 @@
 import {
-  DEFAULT_THEMES,
   type CodeViewDiffItem,
   type CodeViewLineSelection,
   type CodeViewOptions,
@@ -7,17 +6,11 @@ import {
   type FileDiffMetadata,
   type SelectedLineRange,
 } from '@pierre/diffs'
-import {
-  CodeView,
-  WorkerPoolContextProvider,
-  type CodeViewHandle,
-  type WorkerInitializationRenderOptions,
-} from '@pierre/diffs/react'
-import DiffsWorker from '@pierre/diffs/worker/worker.js?worker'
+import { CodeView, type CodeViewHandle } from '@pierre/diffs/react'
 import { useMemo, useRef, useState, type Ref } from 'react'
 import type { Anchor, Draft, Side, Thread } from '../../core/feedback'
 import { DraftCard, DraftForm, ThreadCard } from '../feedback/Cards'
-import type { Detail } from '../navigators'
+import type { Detail, Focus } from '../navigators'
 import { Truncate } from '../parts/Truncate'
 import type { ReviewFile, Scope } from '../session'
 
@@ -36,12 +29,6 @@ export interface Feedback {
   remove(id: string): void
 }
 
-const poolOptions = { workerFactory: () => new DiffsWorker() }
-const highlighterOptions: WorkerInitializationRenderOptions = {
-  theme: DEFAULT_THEMES,
-  langs: ['typescript', 'tsx', 'javascript', 'jsx', 'python', 'json', 'yaml', 'css', 'markdown', 'sh'],
-}
-
 export interface ViewerProps {
   files: ReviewFile[]
   details: Detail[]
@@ -52,15 +39,8 @@ export interface ViewerProps {
   scope: Scope
   feedback: Feedback
   onMark(file: ReviewFile, reviewed: boolean, from: DOMRect): void
+  focus?: Focus
   ref: Ref<CodeViewHandle<Meta, undefined>>
-}
-
-export function DiffViewer(props: ViewerProps) {
-  return (
-    <WorkerPoolContextProvider poolOptions={poolOptions} highlighterOptions={highlighterOptions}>
-      <Viewer {...props} />
-    </WorkerPoolContextProvider>
-  )
 }
 
 // CodeView re-renders an item only when its version changes, so the version hashes what the item shows.
@@ -78,7 +58,7 @@ function lineText(diff: FileDiffMetadata, side: Side, line: number): string | un
   }
 }
 
-function Viewer({ files, details, openDetails, onToggleDetail, onCloseDetails, diffStyle, scope, feedback, onMark, ref }: ViewerProps) {
+export function DiffViewer({ files, details, openDetails, onToggleDetail, onCloseDetails, diffStyle, scope, feedback, onMark, ref }: ViewerProps) {
   const [selected, setSelected] = useState<CodeViewLineSelection | null>(null)
   const [pending, setPending] = useState<Anchor>()
   const [editing, setEditing] = useState<string>()

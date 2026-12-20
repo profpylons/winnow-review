@@ -43,12 +43,12 @@ export function Sequence({ navigator, items, range: [from, to], placement, onSel
                 type="button"
                 aria-current={selected}
                 tabIndex={i === from ? 0 : -1}
-                title={only(i) && item.hasDetails ? 'Click again to show or hide details' : undefined}
+                title={item.hover ?? (only(i) && item.hasDetails ? 'Click again to show or hide details' : undefined)}
                 onClick={(e) => click(i, e.shiftKey)}
               >
                 <Truncate text={item.label} className="label" />
                 <span className="detail-row">
-                  <span className="detail">{item.detail}</span>
+                  <span className={`detail ${item.warn ? 'warn' : ''}`}>{item.detail}</span>
                   <ItemProgress p={progress?.[i]} />
                 </span>
               </button>

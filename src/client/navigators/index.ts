@@ -1,4 +1,5 @@
 import { WORKTREE, type ChangeSet } from '../../core/changeset'
+import type { Pairing } from '../../core/pairing'
 import type { Scope } from '../session'
 
 export interface NavItem {
@@ -6,6 +7,25 @@ export interface NavItem {
   label: string
   detail: string
   hasDetails?: boolean // a description beyond the label, shown in the Details area
+  hover?: string // full text when the label is shortened
+  warn?: boolean // the detail flags a gap, such as a source without tests
+}
+
+export interface Pairs {
+  pairs: Pairing[]
+  sources: string[] // changed files read as source
+  tests: string[] // changed files read as tests
+}
+
+export interface NavData {
+  pairs?: Pairs
+}
+
+/** A file to look at with its partners, which the paired viewer shows side by side. */
+export interface Focus {
+  selected: string
+  role: 'source' | 'test'
+  partners: { path: string; via: Pairing['via'] }[]
 }
 
 export interface Detail {
@@ -24,8 +44,8 @@ export interface SequenceNavigator {
   shape: 'sequence'
   select: 'one' | 'range'
   initial(changeSet: ChangeSet): Range
-  items(changeSet: ChangeSet): NavItem[]
-  narrow(changeSet: ChangeSet, range: Range): { scope: Scope; details: Detail[] }
+  items(changeSet: ChangeSet, data: NavData): NavItem[]
+  narrow(changeSet: ChangeSet, range: Range, data: NavData): { scope: Scope; details: Detail[]; focus?: Focus }
 }
 
 export interface TreeNavigator {
@@ -68,6 +88,49 @@ const stack: SequenceNavigator = {
   }),
 }
 
+/** Each path's shortest tail, from two segments up, that no other path in the list shares. */
+export function shortLabels(paths: string[]): string[] {
+  const tail = (p: string, n: number) => p.split('/').slice(-n).join('/')
+  return paths.map((p) => {
+    let n = 2
+    while (n < p.split('/').length && paths.some((q) => q !== p && tail(q, n) === tail(p, n))) n++
+    return tail(p, n)
+  })
+}
+const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
+
+/** Changed files of one role, each focused with the files it pairs with. */
+function paired(id: string, title: string, role: Focus['role']): SequenceNavigator {
+  const [mine, theirs] = role === 'source' ? (['source', 'test'] as const) : (['test', 'source'] as const)
+  const list = (data: NavData) => (role === 'source' ? data.pairs?.sources : data.pairs?.tests) ?? []
+  const partners = (data: NavData, path: string) => (data.pairs?.pairs ?? []).filter((p) => p[mine] === path).map((p) => ({ path: p[theirs], via: p.via }))
+  return {
+    id,
+    title,
+    shape: 'sequence',
+    select: 'one',
+    initial: () => [0, 0],
+    items: (_, data) => {
+      const labels = shortLabels(list(data))
+      return list(data).map((path, i) => {
+        const n = partners(data, path).length
+        return { id: path, label: labels[i], hover: path, detail: n ? count(n, theirs, `${theirs}s`) : `no ${theirs}s`, warn: !n }
+      })
+    },
+    narrow: (cs, [i], data) => ({
+      scope: { base: cs.base, head: cs.head },
+      details: [],
+      focus: { selected: list(data)[i], role, partners: partners(data, list(data)[i]) },
+    }),
+  }
+}
+
 const files: TreeNavigator = { id: 'files', title: 'Files', shape: 'tree' }
 
-export const NAVIGATORS: Record<string, Navigator> = { commits, stack, files }
+export const NAVIGATORS: Record<string, Navigator> = {
+  commits,
+  stack,
+  'changed-sources': paired('changed-sources', 'Changed sources', 'source'),
+  'changed-tests': paired('changed-tests', 'Changed tests', 'test'),
+  files,
+}

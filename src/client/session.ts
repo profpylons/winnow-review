@@ -4,6 +4,7 @@ import type { ChangeSet, Strategy } from '../core/changeset'
 import { classify, type FileClass } from '../core/classify'
 import type { Draft, Thread } from '../core/feedback'
 import { isReviewed, mark, type Marks } from '../core/marks'
+import type { Pairs } from './navigators'
 
 export interface Scope {
   base: string
@@ -159,6 +160,15 @@ export function useThreads(scope: Scope | undefined, enabled: boolean, version: 
     }
   }, [scope?.base, scope?.head, enabled, version])
   return threads
+}
+
+/** Test and source pairs for the review; undefined until loaded. */
+export function usePairs(changeSet: Loaded | undefined): Pairs | undefined {
+  const [pairs, setPairs] = useState<Pairs>()
+  useEffect(() => {
+    if (changeSet) get<Pairs>('/api/pairs').then(setPairs, () => setPairs({ pairs: [], sources: [], tests: [] }))
+  }, [changeSet?.version, changeSet?.key])
+  return pairs
 }
 
 export { get }
