@@ -172,6 +172,16 @@ describe('api', () => {
     expect(await ids()).toEqual(['g'])
   })
 
+  it('keeps marks another review or tab saved meanwhile, while an unmark still counts', async () => {
+    const server = await app(repoWithBranch())
+    const other = `?review=${encodeURIComponent('/acme/shop/compare/main..feature')}`
+    const save = (marks: unknown, query = '') => server.request(`/api/marks${query}`, { method: 'PUT', body: JSON.stringify(marks) })
+    await save({ 'a.ts': { abc: true } })
+    await save({ 'b.ts': { def: true } }, other)
+    await save({ 'a.ts': { abc: false } }, other)
+    expect((await (await server.request('/api/marks')).json()).marks).toEqual({ 'a.ts': { abc: false }, 'b.ts': { def: true } })
+  })
+
   it('refuses revisions that are not commit shas, so nothing reaches git as an option', async () => {
     const res = await (await app(repoWithBranch())).request('/api/diff?base=--output=/tmp/x&head=HEAD')
     expect(res.status).toBe(400)
