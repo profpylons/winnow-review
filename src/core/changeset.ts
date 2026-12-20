@@ -9,7 +9,7 @@ export interface Commit {
 }
 
 export interface ChangeSet {
-  key: string // review marks and drafts are stored per change set
+  key: string // names the review: the head last reviewed and notes on uncommitted lines are kept per key
   title: string
   base: string
   head: string // a commit sha, or WORKTREE

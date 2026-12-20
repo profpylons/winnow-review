@@ -18,6 +18,8 @@ export interface Draft {
   body: string
   state: 'open' | 'submitted'
   url?: string
+  review?: string // the change-set key it was written in
+  pr?: number // general feedback: the pull request it was written for
 }
 
 export interface Post {

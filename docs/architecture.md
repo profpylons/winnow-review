@@ -75,11 +75,11 @@ One value in the shell, `current` (the address's `f=`), says which file the revi
 |---|---|
 | `GET /api/changeset` | the change set and plugin strategies; `fresh` (a page load) also reloads the review in the background |
 | `GET /api/diff?base&head` | unified diff; both must be full commit shas or `WORKTREE` |
-| `GET`/`PUT /api/marks` | review marks for this change set, with the head they were last saved against (`.git/winnow/marks.json`) |
+| `GET`/`PUT /api/marks` | the repository's review marks, with the head this change set was last saved against (`.git/winnow/state/marks.json`); a save merges |
+| `GET`/`PUT /api/drafts` | the drafts this change set shows (`.git/winnow/state/drafts.json`, see `src/server/state.ts`); a save replaces only those |
 | `GET /api/pairs` | test ↔ source pairs at head, with the changed sources and tests |
 | `GET /api/file?path` | a file at the review's head; only files of the review |
 | `GET /api/events` | server-sent events after a reload: `change` when the change set moved (a push, an edit to the working tree), `threads` when only comments may have |
-| `GET`/`PUT /api/drafts` | drafts for this change set |
 | `GET /api/threads?base&head` | host threads mapped into base..head |
 | `GET /api/conversation` | PR description, conversation, verdicts and outdated threads |
 | `GET /api/placements` | where each open comment lands at the PR head, or `null` |
