@@ -5,9 +5,11 @@ export interface NavItem {
   id: string
   label: string
   detail: string
+  hasDetails?: boolean // a description beyond the label, shown in the Details area
 }
 
 export interface Detail {
+  id: string // the NavItem it describes
   title: string
   ref: string
   body: string
@@ -41,10 +43,10 @@ const commits: SequenceNavigator = {
   shape: 'sequence',
   select: 'range',
   initial: () => [0, 0],
-  items: (cs) => cs.commits.map((c) => ({ id: c.sha, label: c.subject, detail: short(c.sha) })),
+  items: (cs) => cs.commits.map((c) => ({ id: c.sha, label: c.subject, detail: short(c.sha), hasDetails: !!c.body })),
   narrow: (cs, [from, to]) => ({
     scope: { base: from === 0 ? cs.base : cs.commits[from - 1].sha, head: cs.commits[to].sha },
-    details: cs.commits.slice(from, to + 1).map((c) => ({ title: c.subject, ref: short(c.sha), body: c.body })),
+    details: cs.commits.slice(from, to + 1).map((c) => ({ id: c.sha, title: c.subject, ref: short(c.sha), body: c.body })),
   }),
 }
 

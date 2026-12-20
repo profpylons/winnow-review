@@ -7,11 +7,15 @@ interface Props {
   range: Range
   placement: 'panel' | 'timeline'
   onSelect(range: Range): void
+  onToggleDetails(): void
 }
 
-export function Sequence({ navigator, items, range: [from, to], placement, onSelect }: Props) {
+export function Sequence({ navigator, items, range: [from, to], placement, onSelect, onToggleDetails }: Props) {
   const ranged = navigator.select === 'range'
   const pick = (i: number, extend: boolean) => onSelect(ranged && extend ? [Math.min(from, i), Math.max(to, i)] : [i, i])
+  const only = (i: number) => from === i && to === i
+  // Clicking the one selected item again shows or hides its details instead of reselecting it.
+  const click = (i: number, extend: boolean) => (!extend && only(i) ? onToggleDetails() : pick(i, extend))
   const [back, forward] = placement === 'timeline' ? ['ArrowLeft', 'ArrowRight'] : ['ArrowUp', 'ArrowDown']
 
   return (
@@ -34,7 +38,13 @@ export function Sequence({ navigator, items, range: [from, to], placement, onSel
           const selected = i >= from && i <= to
           return (
             <li key={item.id} className={`${selected ? 'selected' : ''} ${i === from ? 'start' : ''} ${i === to ? 'end' : ''}`}>
-              <button type="button" aria-current={selected} tabIndex={i === from ? 0 : -1} onClick={(e) => pick(i, e.shiftKey)}>
+              <button
+                type="button"
+                aria-current={selected}
+                tabIndex={i === from ? 0 : -1}
+                title={only(i) && item.hasDetails ? 'Click again to show or hide details' : undefined}
+                onClick={(e) => click(i, e.shiftKey)}
+              >
                 <Truncate text={item.label} className="label" />
                 <span className="detail">{item.detail}</span>
               </button>

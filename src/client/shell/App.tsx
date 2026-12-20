@@ -1,5 +1,5 @@
 import type { CodeViewHandle } from '@pierre/diffs/react'
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Draft } from '../../core/feedback'
 import { progress } from '../../core/progress'
 import { isShown, type ShowOnly } from '../../core/rules'
@@ -45,6 +45,8 @@ export function App() {
   const [drafts, setDrafts, reloadDrafts] = useDrafts(changeSet?.key)
   const [threadsVersion, setThreadsVersion] = useState(0)
   const [panel, setPanel] = useState(false)
+  const [detailsHidden, setDetailsHidden] = useState(false)
+  const [openDetails, setOpenDetails] = useState<Set<string>>(new Set())
 
   const strategies = useMemo(() => strategiesFor(changeSet?.strategies ?? []), [changeSet?.strategies])
   const strategy = strategies.find((s) => s.id === strategyId) ?? strategies[0]
@@ -70,6 +72,10 @@ export function App() {
     }
     return { scope, details, placed }
   }, [changeSet, strategy, rangeParam])
+
+  // A single selection opens its description; a range starts collapsed.
+  const detailIds = details.map((d) => d.id).join()
+  useEffect(() => setOpenDetails(new Set(details.length === 1 ? [details[0].id] : [])), [detailIds])
 
   const allFiles = useFiles(changeSet && { base: changeSet.base, head: changeSet.head }, changeSet, marks)
   const files = useFiles(scope, changeSet, marks)
@@ -100,8 +106,22 @@ export function App() {
   const filtered = showOnly.folders.length > 0 || showOnly.query !== ''
   const setRange = (id: string, range: Range) =>
     setRangeParam(Object.entries({ ...parseRanges(rangeParam), [id]: range }).map(([k, [a, b]]) => `${k}:${a}-${b}`).join(','))
-  const sequence = ({ navigator, items, range, placement }: Placed) => (
-    <Sequence key={navigator.id} navigator={navigator} items={items} range={range} placement={placement} onSelect={(r) => setRange(navigator.id, r)} />
+  const toggleDetails = ({ items, range: [from] }: Placed) => {
+    setDetailsHidden(!detailsHidden)
+    if (!detailsHidden) return
+    setOpenDetails((open) => new Set([...open, items[from].id]))
+    requestAnimationFrame(() => viewer.current?.scrollTo({ type: 'position', position: 0 }))
+  }
+  const sequence = (p: Placed) => (
+    <Sequence
+      key={p.navigator.id}
+      navigator={p.navigator}
+      items={p.items}
+      range={p.range}
+      placement={p.placement}
+      onSelect={(r) => setRange(p.navigator.id, r)}
+      onToggleDetails={() => toggleDetails(p)}
+    />
   )
   const Viewer = VIEWERS[strategy.review[0]].Component
 
@@ -175,11 +195,6 @@ export function App() {
                 </button>
               </span>
             )}
-            {details.length > 0 && (
-              <button type="button" onClick={() => viewer.current?.scrollTo({ type: 'position', position: 0 })}>
-                Details
-              </button>
-            )}
             <span className="segmented">
               <button type="button" aria-pressed={diffStyle === 'unified'} onClick={() => setDiffStyle('unified')}>
                 Inline
@@ -192,7 +207,10 @@ export function App() {
           <Viewer
             ref={viewer}
             files={shown}
-            details={details}
+            details={detailsHidden ? [] : details}
+            openDetails={openDetails}
+            onToggleDetail={(id) => setOpenDetails((open) => new Set(open.has(id) ? [...open].filter((x) => x !== id) : [...open, id]))}
+            onCloseDetails={() => setDetailsHidden(true)}
             diffStyle={diffStyle}
             scope={scope}
             feedback={feedback}

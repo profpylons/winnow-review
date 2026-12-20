@@ -44,6 +44,9 @@ const highlighterOptions: WorkerInitializationRenderOptions = {
 export interface ViewerProps {
   files: ReviewFile[]
   details: Detail[]
+  openDetails: Set<string>
+  onToggleDetail(id: string): void
+  onCloseDetails(): void
   diffStyle: 'unified' | 'split'
   scope: Scope
   feedback: Feedback
@@ -74,7 +77,7 @@ function lineText(diff: FileDiffMetadata, side: Side, line: number): string | un
   }
 }
 
-function Viewer({ files, details, diffStyle, scope, feedback, onMark, ref }: ViewerProps) {
+function Viewer({ files, details, openDetails, onToggleDetail, onCloseDetails, diffStyle, scope, feedback, onMark, ref }: ViewerProps) {
   const [selected, setSelected] = useState<CodeViewLineSelection | null>(null)
   const [pending, setPending] = useState<Anchor>()
   const [editing, setEditing] = useState<string>()
@@ -139,7 +142,9 @@ function Viewer({ files, details, diffStyle, scope, feedback, onMark, ref }: Vie
       style={{ height: '100%', overflowY: 'auto' }}
       selectedLines={selected}
       onSelectedLinesChange={setSelected}
-      renderCodeViewHeader={() => details.length > 0 && <Details key={details.map((d) => d.ref).join()} details={details} />}
+      renderCodeViewHeader={() =>
+        details.length > 0 && <Details details={details} open={openDetails} onToggle={onToggleDetail} onClose={onCloseDetails} />
+      }
       renderHeaderMetadata={(item) => {
         const f = byPath.get(item.id)
         return (
@@ -177,27 +182,39 @@ function Viewer({ files, details, diffStyle, scope, feedback, onMark, ref }: Vie
   )
 }
 
-function Details({ details }: { details: Detail[] }) {
-  const [open, setOpen] = useState(() => new Set(details.length === 1 ? [0] : []))
+interface DetailsProps {
+  details: Detail[]
+  open: Set<string>
+  onToggle(id: string): void
+  onClose(): void
+}
+
+function Details({ details, open, onToggle, onClose }: DetailsProps) {
   return (
-    <div className="details">
-      {details.map((d, i) => (
-        <section key={d.ref} aria-label={d.title}>
+    <div className="details" aria-label="Details">
+      <div className="details-bar">
+        <span className="tag">Details</span>
+        <button type="button" className="icon push" aria-label="Close details" onClick={onClose}>
+          ✕
+        </button>
+      </div>
+      {details.map((d) => (
+        <section key={d.id} aria-label={d.title}>
           <div className="details-head">
             <button
               type="button"
-              aria-expanded={open.has(i)}
-              aria-label={`${open.has(i) ? 'Collapse' : 'Expand'} ${d.title}`}
+              aria-expanded={open.has(d.id)}
+              aria-label={`${open.has(d.id) ? 'Collapse' : 'Expand'} ${d.title}`}
               disabled={!d.body}
-              onClick={() => setOpen((s) => new Set(s.has(i) ? [...s].filter((x) => x !== i) : [...s, i]))}
+              onClick={() => onToggle(d.id)}
             >
-              {open.has(i) ? '▾' : '▸'}
+              {open.has(d.id) ? '▾' : '▸'}
             </button>
             <strong>{d.title}</strong>
             <span className="code muted">{d.ref}</span>
-            {!open.has(i) && d.body && <Truncate text={d.body.split('\n')[0]} className="muted" />}
+            {!open.has(d.id) && d.body && <Truncate text={d.body.split('\n')[0]} className="muted" />}
           </div>
-          {open.has(i) && <p className="details-body">{d.body}</p>}
+          {open.has(d.id) && <p className="details-body">{d.body}</p>}
         </section>
       ))}
     </div>
