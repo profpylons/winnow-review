@@ -97,7 +97,8 @@ button:disabled { opacity: 0.5; cursor: default; }
 .post + .post { border-top: 1px solid var(--border); }
 .post-head { display: flex; align-items: baseline; gap: 8px; font-size: 12px; }
 .post-head a { margin-left: auto; }
-.post-body { overflow-wrap: anywhere; }
+/* GitHub's HTML has line breaks between its blocks; only plain-text bodies keep theirs. */
+.post-body { overflow-wrap: anywhere; white-space: normal; }
 .post-body img { max-width: 100%; }
 .post-body pre { overflow-x: auto; }
 
