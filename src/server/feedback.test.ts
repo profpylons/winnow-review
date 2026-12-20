@@ -5,7 +5,7 @@ import type { Draft } from '../core/feedback'
 import { createApp } from './api'
 import { loadPlugins } from './config'
 import { Repo } from './git'
-import { isolateGit, pullRequest } from './test-fixtures'
+import { commit, git, isolateGit, pullRequest } from './test-fixtures'
 
 beforeAll(isolateGit)
 
@@ -73,5 +73,30 @@ describe('threads', () => {
 
     const threads = await (await server.request(`/api/threads?base=${base}&head=${commits[0]}`)).json()
     expect(threads.map((t: { start: number; end: number }) => [t.start, t.end])).toEqual([[5, 5]])
+  })
+
+  it('answers a page load at once, then tells the page about comments and pushes made on GitHub since the last one', async () => {
+    const { dir, reviewer, commits } = pullRequest({ 'a.ts': ten }, [{ 'a.ts': changed }])
+    const server = await app(reviewer)
+    const changeSet = async (query = '') => (await server.request(`/api/changeset${query}`)).json()
+    const threadsAt = async ({ base, head }: { base: string; head: string }) => (await server.request(`/api/threads?base=${base}&head=${head}`)).json()
+    expect(await threadsAt(await changeSet('?fresh'))).toEqual([])
+
+    const author = join(dir, 'author')
+    git(author, 'checkout', '-q', commits[0])
+    const pushed = commit(author, 'commit 2', { 'b.ts': 'b\n' })
+    git(author, 'push', '-q', 'origin', 'HEAD:refs/pull/7/head')
+    const pr = JSON.parse(readFileSync(join(dir, 'pr-7.json'), 'utf8'))
+    writeFileSync(join(dir, 'pr-7.json'), JSON.stringify({ ...pr, headRefOid: pushed }))
+    const comment = { id: 1, path: 'a.ts', side: 'RIGHT', line: 5, start_line: null, original_line: 5, body_html: '<p>Why?</p>', user: { login: 'maria' }, created_at: '2026-12-01T00:00:00Z', html_url: 'u' }
+    writeFileSync(join(dir, 'comments-7.json'), JSON.stringify([[comment]]))
+
+    const events = (await server.request('/api/events')).body!.pipeThrough(new TextDecoderStream()).getReader()
+    expect((await changeSet('?fresh')).head).toBe(commits[0])
+    expect((await events.read()).value).toContain('event: change')
+    const reloaded = await changeSet()
+    expect(reloaded.head).toBe(pushed)
+    expect(await threadsAt(reloaded)).toHaveLength(1)
+    await events.cancel()
   })
 })

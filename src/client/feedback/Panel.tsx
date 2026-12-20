@@ -68,6 +68,7 @@ export function FeedbackPanel({ changeSet, drafts, onDrafts, onSubmitted, onClos
       const { urls } = await res.json()
       setSummary('')
       setStatus({ text: urls.length === 1 ? 'Review submitted' : `${urls.length} reviews submitted`, urls })
+      setConversation(undefined)
       onSubmitted()
     } else if (res.status === 409) {
       setPlacements(await get('/api/placements'))

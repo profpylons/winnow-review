@@ -35,7 +35,7 @@ const parseRanges = (param: string): Record<string, Range> =>
   Object.fromEntries(param.split(',').filter(Boolean).map((p) => [p.split(':')[0], p.split(':')[1].split('-').map(Number) as Range]))
 
 export function App() {
-  const [changeSet, error] = useChangeSet()
+  const [changeSet, error, threadsVersion] = useChangeSet()
   const [marks, setMarks, marksLoaded, reviewedHead] = useMarks(changeSet?.key)
   const [toasts, toast, dismiss] = useToasts()
   const [strategyId, setStrategyId] = useUrlState('s')
@@ -48,7 +48,6 @@ export function App() {
   const [diffStyle, setDiffStyle] = useStoredState<'unified' | 'split'>('diffStyle', 'unified')
   const viewer = useRef<CodeViewHandle<Meta, undefined>>(null)
   const [drafts, setDrafts, reloadDrafts] = useDrafts(changeSet?.key)
-  const [threadsVersion, setThreadsVersion] = useState(0)
   const [panel, setPanel] = useState(false)
   const [detailsHidden, setDetailsHidden] = useState(false)
   const [openDetails, setOpenDetails] = useState<Set<string>>(new Set())
@@ -302,7 +301,7 @@ export function App() {
           changeSet={changeSet}
           drafts={drafts}
           onDrafts={setDrafts}
-          onSubmitted={() => (reloadDrafts(), setThreadsVersion((v) => v + 1))}
+          onSubmitted={reloadDrafts}
           onClose={() => setPanel(false)}
         />
       )}

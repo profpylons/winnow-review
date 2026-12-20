@@ -33,23 +33,25 @@ async function get<T>(url: string, as: 'json' | 'text' = 'json'): Promise<T> {
   return res[as]()
 }
 
-/** The change set, reloaded when the server reports that the working tree changed. */
-export function useChangeSet(): [Loaded | undefined, string | undefined] {
+/** The change set, reloaded when the server reports a change, and a count of reports that threads may have changed. */
+export function useChangeSet(): [Loaded | undefined, string | undefined, number] {
   const [changeSet, setChangeSet] = useState<Loaded>()
   const [error, setError] = useState<string>()
+  const [threadsVersion, setThreadsVersion] = useState(0)
   useEffect(() => {
     let version = 0
-    const load = () =>
-      get<Omit<Loaded, 'version'>>('/api/changeset').then(
+    const load = (query = '') =>
+      get<Omit<Loaded, 'version'>>(`/api/changeset${query}`).then(
         (cs) => setChangeSet({ ...cs, version: version++ }),
         (e) => setError(e.message),
       )
-    load()
+    load('?fresh')
     const events = new EventSource(api('/api/events'))
-    events.addEventListener('change', load)
+    events.addEventListener('change', () => load())
+    events.addEventListener('threads', () => setThreadsVersion((v) => v + 1))
     return () => events.close()
   }, [])
-  return [changeSet, error]
+  return [changeSet, error, threadsVersion]
 }
 
 const patches = new Map<string, Promise<FileDiffMetadata[]>>()
@@ -148,7 +150,7 @@ export function useDrafts(key: string | undefined): [Draft[], (next: Draft[]) =>
   return [drafts, set, reload]
 }
 
-/** GitHub threads counted for the lines of base..head; `version` refetches after a submit. */
+/** GitHub threads counted for the lines of base..head; a new `version` refetches them. */
 export function useThreads(scope: Scope | undefined, enabled: boolean, version: number): Thread[] {
   const [threads, setThreads] = useState<Thread[]>([])
   useEffect(() => {

@@ -24,7 +24,10 @@ interface Options {
 
 interface Review {
   changeSet: ChangeSet
-  listeners: Set<() => void>
+  reload(): Promise<void>
+  reloading?: Promise<void>
+  served: boolean // a page has loaded it since it was last loaded
+  listeners: Set<(event: 'change' | 'threads') => void>
   threads?: Promise<Thread[]>
   files?: Promise<string[]> // every file at head
   pairs?: Promise<Pairs>
@@ -35,6 +38,8 @@ interface Pairs {
   sources: string[] // changed files a language reads as source
   tests: string[] // changed files a language reads as tests
 }
+
+const reloadFailed = (e: Error) => console.error(`winnow-review: reload failed: ${e.message}`)
 
 // Revisions reach git as arguments, so only full shas and WORKTREE are accepted.
 const isRev = (rev = ''): rev is string => /^[0-9a-f]{40,64}$/.test(rev) || rev === WORKTREE
@@ -57,7 +62,7 @@ export async function createApp({ repo, plugins, arg, name, clientDir }: Options
   const hosts = plugins.flatMap((p) => p.hosts ?? [])
   const languages = plugins.flatMap((p) => p.languages ?? [])
 
-  // Reviews load on their first visit and stay; a failed load is retried on the next.
+  // Reviews load on their first visit and reload on later page loads and working-tree changes; a failed load is retried on the next visit.
   const reviews = new Map<string, Promise<Review>>()
   const open = (arg: string): Promise<Review> => {
     let review = reviews.get(arg)
@@ -65,17 +70,23 @@ export async function createApp({ repo, plugins, arg, name, clientDir }: Options
       const source = sourceFor(plugins, arg)
       if (!source) return Promise.reject(new AddressError(`Nothing recognises "${arg}".`))
       review = source.load(arg, repo).then((changeSet) => {
-        const r: Review = { changeSet, listeners: new Set() }
-        source.watch?.(repo, () =>
-          source.load(arg, repo).then(
-            (next) => {
-              r.changeSet = next
-              r.files = r.pairs = undefined
-              r.listeners.forEach((notify) => notify())
-            },
-            (e) => console.error(`winnow-review: reload failed: ${e.message}`),
-          ),
-        )
+        const r: Review = {
+          changeSet,
+          served: false,
+          listeners: new Set(),
+          reload: () =>
+            (r.reloading ??= source
+              .load(arg, repo)
+              .then((next) => {
+                const same = next.base === r.changeSet.base && next.head === r.changeSet.head && next.head !== WORKTREE
+                r.changeSet = next
+                r.threads = undefined
+                if (!same) r.files = r.pairs = undefined
+                r.listeners.forEach((notify) => notify(same ? 'threads' : 'change'))
+              })
+              .finally(() => (r.reloading = undefined))),
+        }
+        source.watch?.(repo, () => r.reload().catch(reloadFailed))
         return r
       })
       review.catch(() => reviews.delete(arg))
@@ -127,8 +138,11 @@ export async function createApp({ repo, plugins, arg, name, clientDir }: Options
       c.set('review', await open(address === undefined ? arg : argFor(address, name)))
       await next()
     })
+    // A page load (`fresh`) gets what is loaded at once and reloads the review behind it; events bring the page pushes and comments made since.
     .get('/api/changeset', (c) => {
       const r = c.get('review')
+      if (c.req.query('fresh') !== undefined && r.served) r.reload().catch(reloadFailed)
+      r.served = true
       return c.json({ ...r.changeSet, strategies, canSubmit: !!host(r) })
     })
     .get('/api/diff', async (c) => {
@@ -189,6 +203,7 @@ export async function createApp({ repo, plugins, arg, name, clientDir }: Options
         const urls = await submit(repo, r.changeSet, h, current, verdict, body)
         await drafts.put(r.changeSet.key, current.map((d) => (urls[d.id] ? { ...d, state: 'submitted', url: urls[d.id] } : d)))
         r.threads = undefined
+        r.listeners.forEach((notify) => notify('threads'))
         return c.json({ urls: [...new Set(Object.values(urls))] })
       } catch (e) {
         if (e instanceof Unplaced) return c.json({ unplaced: e.ids }, 409)
@@ -198,7 +213,7 @@ export async function createApp({ repo, plugins, arg, name, clientDir }: Options
     .get('/api/events', (c) => {
       const r = c.get('review')
       return streamSSE(c, async (stream) => {
-        const notify = () => void stream.writeSSE({ event: 'change', data: '' })
+        const notify = (event: string) => void stream.writeSSE({ event, data: '' })
         r.listeners.add(notify)
         await new Promise<void>((done) => stream.onAbort(done))
         r.listeners.delete(notify)
