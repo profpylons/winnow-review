@@ -18,6 +18,7 @@ export interface ReviewFile {
   added: number
   removed: number
   reviewed: boolean
+  setAside: boolean // reviewed only by a pre-mark
 }
 
 export type Loaded = ChangeSet & { strategies: Strategy[]; canSubmit: boolean; version: number }
@@ -73,7 +74,8 @@ export function useFiles(scope: Scope | undefined, changeSet: Loaded | undefined
         const blob = blobOf(diff)
         const added = diff.hunks.reduce((n, h) => n + h.additionLines, 0)
         const removed = diff.hunks.reduce((n, h) => n + h.deletionLines, 0)
-        return { diff, path: diff.name, blob, cls, added, removed, reviewed: isReviewed(diff.name, blob, cls, marks) }
+        const reviewed = isReviewed(diff.name, blob, cls, marks)
+        return { diff, path: diff.name, blob, cls, added, removed, reviewed, setAside: reviewed && marks[diff.name]?.[blob] === undefined }
       }),
     [diffs, changeSet, marks],
   )

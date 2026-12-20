@@ -124,14 +124,17 @@ button:disabled { opacity: 0.5; cursor: default; }
 .tile .value .muted { font-weight: 400; }
 .added { color: light-dark(#1a7f37, #3fb950); }
 .removed { color: light-dark(#cf222e, #f85149); }
-.progress { flex: none; height: 3px; background: var(--surface); }
-.progress span { display: block; height: 100%; background: light-dark(#1a7f37, #3fb950); transition: width 600ms ease-out; }
+.change-map { flex: none; display: flex; height: 4px; background: var(--surface); transition: height 150ms ease-out; }
+.change-map:hover { height: 10px; }
+.change-map button { min-width: 2px; height: 100%; padding: 0; border: 0; border-radius: 0; background: var(--border); box-shadow: inset -1px 0 var(--bg); transition: background 400ms ease-out; }
+.change-map button.done { background: light-dark(#1a7f37, #3fb950); }
+.change-map button:hover { background: var(--accent); }
 .hop { position: fixed; z-index: 60; pointer-events: none; padding: 2px 8px; border-radius: 999px; background: var(--accent); color: #ffffff; font: 600 12px/1.6 Inter, system-ui, sans-serif; box-shadow: 0 4px 12px rgb(0 0 0 / 0.3); }
 .toasts { position: fixed; z-index: 40; top: 64px; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; gap: 8px; width: min(560px, calc(100% - 32px)); }
 .toast { display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg); box-shadow: 0 8px 24px rgb(0 0 0 / 0.25); animation: toast-in 300ms ease-out; }
 .toast span { flex: 1; }
 @keyframes toast-in { from { transform: translateY(-16px); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) {
-  .progress span { transition: none; }
+  .change-map, .change-map button { transition: none; }
   .toast { animation: none; }
 }

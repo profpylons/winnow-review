@@ -15,6 +15,7 @@ import { useChangeSet, useDrafts, useFiles, useMarks, useStoredState, useThreads
 import { strategiesFor } from '../strategies'
 import type { Feedback, Meta } from '../viewers/Diff'
 import { VIEWERS } from '../viewers'
+import { ChangeMap } from './ChangeMap'
 import { Stats } from './Stats'
 import { useCelebrations } from './useCelebrations'
 
@@ -96,7 +97,6 @@ export function App() {
       hop(from, `+${open.reduce((n, f) => n + f.added, 0)} −${open.reduce((n, f) => n + f.removed, 0)}`)
     setMarks(marked, reviewed)
   }
-  const done = 1 - (progressNow.toRead.added + progressNow.toRead.removed) / Math.max(1, progressNow.total.added + progressNow.total.removed)
   const filtered = showOnly.folders.length > 0 || showOnly.query !== ''
   const setRange = (id: string, range: Range) =>
     setRangeParam(Object.entries({ ...parseRanges(rangeParam), [id]: range }).map(([k, [a, b]]) => `${k}:${a}-${b}`).join(','))
@@ -139,9 +139,7 @@ export function App() {
           Feedback
         </button>
       </header>
-      <div className="progress" role="progressbar" aria-label="Lines read" aria-valuenow={Math.round(done * 100)} aria-valuemin={0} aria-valuemax={100}>
-        <span style={{ width: `${done * 100}%` }} />
-      </div>
+      <ChangeMap files={allFiles} onOpen={(path) => viewer.current?.scrollTo({ type: 'item', id: path, align: 'start' })} />
       {placed.filter((p) => p.placement === 'timeline').map(sequence)}
       <div className="body">
         {panelOpen && (
