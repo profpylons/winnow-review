@@ -12,6 +12,7 @@ A review **strategy** combines what a reviewer needs to work through a change:
 |---|---|---|
 | Files | file tree | diff |
 | Commits | commits (timeline, range) → file tree | diff |
+| Stack | pull requests (timeline, range) → file tree | diff |
 
 Strategies are plain data (`Strategy` in `src/core/changeset.ts`), so a config plugin can add one that recombines existing pieces.
 
@@ -29,7 +30,7 @@ A diff source turns the command-line argument into a `ChangeSet`: base, head, co
 ## Two kinds of narrowing
 
 - **Reviewed** is progress. A mark is stored per path and content (blob), so it lapses when the file changes; lockfiles and generated files start reviewed. Reviewed files collapse and drop out of "lines to review".
-- Counts come from `progress()` (`src/core/progress.ts`): lines and files still to read, plus what was set aside by pre-marks, reopened by changes, and kept.
+- Counts come from `progress()` (`src/core/progress.ts`): lines and files still to read, plus what was set aside by pre-marks, reopened by changes, and kept. The header counts the selected range; each timeline item counts its own range; opening toasts count the whole change set.
 - **Showing only** is a view. It hides files from the viewer and dims them in the tree, but never changes the counts.
 
 ## Feedback
@@ -38,6 +39,12 @@ A diff source turns the command-line argument into a `ChangeSet`: base, head, co
 - **Placement** (`src/server/feedback.ts`): at submit, each comment's lines are carried to the PR head (added lines) or merge base (removed lines) with `lineMap` (`src/core/anchor.ts`) over a one-file diff, then checked against the PR's own diff, the only lines GitHub accepts. A comment that cannot be placed blocks the submit.
 - **Threads** from the review host are counted at the PR head and mapped the same way into any narrower view, such as one commit.
 - **Submit** sends one review: placed comments, the summary plus general comments as its body, and the verdict. Agent instructions stay local.
+
+## Stacks
+
+- The GitHub source lists open pull requests and follows base branch → head branch both ways from the one opened (`stackOf`, `src/plugins/github.ts`); a fork in the stack stops the climb. The change set then spans the whole stack, with each member's own `base..head` in `ChangeSet.stack`.
+- **Routing** (`place`, `src/server/feedback.ts`): an added line walks back through the pull requests until one's base lacks it, which is the pull request that added it; a removed line walks forward until one's diff drops it. A single pull request is a stack of one.
+- Threads and conversation are gathered from every member and labelled with their pull request.
 
 ## Layout names
 
@@ -52,7 +59,7 @@ A diff source turns the command-line argument into a `ChangeSet`: base, head, co
 |---|---|
 | `GET /api/changeset` | the change set and plugin strategies |
 | `GET /api/diff?base&head` | unified diff; both must be full commit shas or `WORKTREE` |
-| `GET`/`PUT /api/marks` | review marks for this change set |
+| `GET`/`PUT /api/marks` | review marks for this change set, with the head they were last saved against (`.git/winnow/marks.json`) |
 | `GET /api/events` | server-sent `change` events when the working tree changes |
 | `GET`/`PUT /api/drafts` | drafts for this change set |
 | `GET /api/threads?base&head` | host threads mapped into base..head |

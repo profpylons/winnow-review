@@ -26,16 +26,17 @@ node /path/to/winnow-review/dist/cli.js main...HEAD  # any range: a..b from a, a
 
 Options: `--port n`, `--no-open`.
 
-Pull requests are fetched into the clone's `.git` (`pull/<n>/head` and the base branch); the working tree is never written. Review marks are kept in `.git/winnow/reviewed.json`.
+Pull requests are fetched into the clone's `.git` (`pull/<n>/head` and the base branch); the working tree is never written. Review marks are kept in `.git/winnow/marks.json`.
 
 ## Use
 
+- **Stacks**: a pull request whose base branch is another open pull request's head (any stacking tool) opens on the Stack strategy, with that pull request alone selected on the timeline; shift-click to review a range of pull requests as one diff. Files and Commits cover the whole stack.
 - **Strategies**: Files reviews the whole change; Commits steps through commits on the timeline (shift-click or shift + arrow keys to select a range), with each commit's message under Details: click the selected commit again to show or hide it.
 - **Reviewed**: tick a file, or use a folder's menu (right-click or `…`), to mark it reviewed. Lockfiles and generated files (`.gitattributes` `linguist-generated` and common patterns) start reviewed; untick to read them. A mark lapses when the file changes.
-- **Progress**: the header counts lines to read (added and removed), files to review and comments, all counting down as you mark files. Confetti marks each count reaching zero; on opening, a note says what was set aside for you and, after changes, how much needs reading again. Motion is skipped when the system asks for reduced motion.
+- **Progress**: the header and the change map under it count what is selected (the whole change in Files, the selected commits or pull requests on the timeline): lines to read (added and removed), files to review and comments, all counting down as you mark files. Each commit or pull request on the timeline shows its own lines still to read, or ✓ when done. Confetti marks each count reaching zero; on opening, a note says what was set aside for you and, after changes, how much needs reading again. Motion is skipped when the system asks for reduced motion.
 - **Showing only**: the filter box (text or a glob such as `**/*.test.ts`) or a folder's "Show only this folder" narrows what is shown without changing the counts.
 - **Feedback**: the + beside a line number (drag across numbers for a range) adds a comment or an agent instruction as a draft. Drafts are kept in `.git/winnow/drafts.json` until you act on them.
-- **Feedback panel** (header button): on a pull request, the PR conversation and the batch of drafts. Submit sends every comment as one GitHub review with your summary and verdict; a comment made in the commits view is moved to its line at the PR head, and one whose line no longer exists is flagged until you post it as a general comment or discard it. Agent instructions are never posted: "Copy for AI agent" puts them on the clipboard as a prompt with file and line references. Without a pull request the drafts are notes, and all of them can be copied.
+- **Feedback panel** (header button): on a pull request, the PR conversation and the batch of drafts. Submit sends every comment as one GitHub review with your summary and verdict; in a stack each comment goes to the pull request that added (or removed) its line, one review per pull request, and the summary and verdict go to the one you opened; a comment made in the commits view is moved to its line at the PR head, and one whose line no longer exists is flagged until you post it as a general comment or discard it. Agent instructions are never posted: "Copy for AI agent" puts them on the clipboard as a prompt with file and line references. Without a pull request the drafts are notes, and all of them can be copied.
 - The navigator panel collapses from the header button and resizes by dragging its edge or with arrow keys on it.
 
 ## Configure
