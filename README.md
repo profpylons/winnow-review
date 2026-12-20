@@ -30,7 +30,7 @@ Pull requests are fetched into the clone's `.git` (`pull/<n>/head` and the base 
 
 ## Use
 
-- **Strategies**: Files reviews the whole change; Commits steps through commits on the timeline (shift-click or shift + arrow keys to select a range), with each commit's message under Details.
+- **Strategies**: Files reviews the whole change; Commits steps through commits on the timeline (shift-click or shift + arrow keys to select a range), with each commit's message under Details: click the selected commit again to show or hide it.
 - **Reviewed**: tick a file, or use a folder's menu (right-click or `…`), to mark it reviewed. Lockfiles and generated files (`.gitattributes` `linguist-generated` and common patterns) start reviewed; untick to read them. A mark lapses when the file changes.
 - **Progress**: the header counts lines to read (added and removed), files to review and comments, all counting down as you mark files. Confetti marks each count reaching zero; on opening, a note says what was set aside for you and, after changes, how much needs reading again. Motion is skipped when the system asks for reduced motion.
 - **Showing only**: the filter box (text or a glob such as `**/*.test.ts`) or a folder's "Show only this folder" narrows what is shown without changing the counts.
