@@ -51,6 +51,11 @@ describe('classify', () => {
       expect(classify(path, [])).toBe('test')
     expect(classify('src/testing.ts', [])).toBe('source')
   })
+
+  it('treats tool configuration such as vitest.config.ts as config, not source', () => {
+    expect(classify('api/vitest.config.ts', [])).toBe('config')
+    expect(classify('eslint.config.mjs', [])).toBe('config')
+  })
 })
 
 describe('isReviewed', () => {

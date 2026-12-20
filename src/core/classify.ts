@@ -24,6 +24,6 @@ export function classify(path: string, generated: readonly string[]): FileClass 
   if ([...KNOWN_GENERATED, ...generated].some((g) => matches(g, path))) return 'generated'
   if (/(^|\/)(__tests__|tests?)\/|\.(test|spec)\.[cm]?[jt]sx?$|(^|\/)test_[^/]*\.py$|_test\.(py|go)$/.test(path)) return 'test'
   if (/\.(md|mdx|rst|adoc)$/i.test(path) || /(^|\/)docs?\//.test(path)) return 'docs'
-  if (/\.(json|jsonc|ya?ml|toml|ini|cfg|conf)$|(^|\/)(Dockerfile|Makefile)$|(^|\/)\.[^/]+$/.test(path)) return 'config'
+  if (/\.(json|jsonc|ya?ml|toml|ini|cfg|conf)$|(^|\/)(Dockerfile|Makefile)$|(^|\/)\.[^/]+$|\.config\.[cm]?[jt]s$/.test(path)) return 'config'
   return 'source'
 }
