@@ -23,6 +23,7 @@ export interface PullRequestRef {
   host: string // the ReviewHost that serves it
   repo: string
   number: number
+  url?: string // its page, linked from the header
 }
 
 export interface StackPR {

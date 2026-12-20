@@ -34,6 +34,7 @@ export interface Detail {
   ref: string
   body: string
   html?: string // GitHub-rendered body, shown when expanded
+  url?: string // where `ref` links to
 }
 
 export type Range = [from: number, to: number]
@@ -84,7 +85,7 @@ const stack: SequenceNavigator = {
   items: (cs) => (cs.stack ?? []).map((p) => ({ id: `${p.number}`, label: `#${p.number} ${p.title}`, detail: p.branch, hasDetails: !!p.text })),
   narrow: (cs, [from, to]) => ({
     scope: { base: cs.stack![from].base, head: cs.stack![to].head },
-    details: cs.stack!.slice(from, to + 1).map((p) => ({ id: `${p.number}`, title: p.title, ref: `#${p.number}`, body: p.text, html: p.html })),
+    details: cs.stack!.slice(from, to + 1).map((p) => ({ id: `${p.number}`, title: p.title, ref: `#${p.number}`, body: p.text, html: p.html, url: p.url })),
   }),
 }
 

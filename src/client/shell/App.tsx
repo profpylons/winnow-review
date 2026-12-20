@@ -215,7 +215,13 @@ export function App() {
           </svg>
         </button>
         <strong>winnow-review</strong>
-        <Truncate text={changeSet.title} className="title muted" />
+        <Truncate text={changeSet.title} className="title muted">
+          {changeSet.pullRequest?.url ? (
+            <a href={changeSet.pullRequest.url} target="_blank" rel="noreferrer" title="Open on GitHub">
+              {changeSet.title} ↗
+            </a>
+          ) : undefined}
+        </Truncate>
         <nav className="segmented" aria-label="Strategy">
           {strategies.map((s) => (
             <button key={s.id} type="button" aria-pressed={s.id === strategy.id} onClick={() => setStrategyId(s.id)}>
