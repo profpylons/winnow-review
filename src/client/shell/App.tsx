@@ -75,6 +75,10 @@ export function App() {
     return { scope, details, placed }
   }, [changeSet, strategy, rangeParam])
 
+  useEffect(() => {
+    if (changeSet) document.title = `${changeSet.title} · winnow-review`
+  }, [changeSet?.title])
+
   // A single selection opens its description; a range starts collapsed.
   const detailIds = details.map((d) => d.id).join()
   useEffect(() => setOpenDetails(new Set(details.length === 1 ? [details[0].id] : [])), [detailIds])

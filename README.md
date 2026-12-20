@@ -26,6 +26,16 @@ node /path/to/winnow-review/dist/cli.js main...HEAD  # any range: a..b from a, a
 
 Options: `--port n`, `--no-open`.
 
+The browser opens at the review's address, shaped like GitHub's, which you can edit or paste into to open another review of the same repository from the same server:
+
+| Address | Review |
+|---|---|
+| `/` | the working tree |
+| `/<owner>/<repo>/pull/1234` | pull request #1234 (GitHub's `/files` and `/commits` suffixes are ignored) |
+| `/<owner>/<repo>/compare/main...feature` | a range |
+
+`?s=`, `?r=`, `?only=` and `?q=` after the address keep the strategy, selection and filter.
+
 Pull requests are fetched into the clone's `.git` (`pull/<n>/head` and the base branch); the working tree is never written. Review marks are kept in `.git/winnow/marks.json`.
 
 ## Use
@@ -47,6 +57,7 @@ An optional `winnow.config.js` at the repository root adds plugins; see [docs/pl
 
 - `No git remote points at owner/repo`: add a remote for the PR's repository.
 - `No default branch found`: run with an explicit range, such as `main...HEAD`.
+- `This server reviews owner/a, not owner/b`: each server reviews the clone it runs in; start one in a clone of the other repository.
 - Submitting fails with GitHub's message, for example when approving your own pull request.
 
 ## Develop

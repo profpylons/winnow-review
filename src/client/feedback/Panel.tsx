@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { agentPrompt } from '../../core/agent'
 import type { Draft, Placement, Post, Thread, Verdict } from '../../core/feedback'
-import { get, type Loaded } from '../session'
+import { api, get, type Loaded } from '../session'
 import { KIND_LABEL, lines, PostView } from './Cards'
 
 interface Props {
@@ -63,7 +63,7 @@ export function FeedbackPanel({ changeSet, drafts, onDrafts, onSubmitted, onClos
   }
   const submit = async () => {
     setStatus({ text: 'Submitting…' })
-    const res = await fetch('/api/submit', { method: 'POST', body: JSON.stringify({ verdict, body: summary }) })
+    const res = await fetch(api('/api/submit'), { method: 'POST', body: JSON.stringify({ verdict, body: summary }) })
     if (res.ok) {
       const { urls } = await res.json()
       setSummary('')

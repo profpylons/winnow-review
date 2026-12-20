@@ -53,6 +53,10 @@ A diff source turns the command-line argument into a `ChangeSet`: base, head, co
 - **Review area**: everything right of the panel; a "Showing only" strip sits at its top when a filter is active.
 - **Details**: commit or PR descriptions at the top of the review area.
 
+## Addresses
+
+`src/core/url.ts` maps between a page's address and a diff source argument (`/` ↔ working tree, `/<owner>/<repo>/pull/<n>` ↔ `n`, `/<owner>/<repo>/compare/<range>` ↔ the range, `/<owner>/<repo>/review/<arg>` ↔ any other argument). The client sends its address as `review=` on every API call; the server loads that review on first use and keeps it, so one server can serve several reviews of its clone. Without `review=`, the API answers for the review the server was started with. Any non-API path serves the client.
+
 ## Server API
 
 | Route | |

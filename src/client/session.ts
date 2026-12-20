@@ -23,8 +23,11 @@ export interface ReviewFile {
 
 export type Loaded = ChangeSet & { strategies: Strategy[]; canSubmit: boolean; version: number }
 
+/** An API url for the review this page's address names. */
+export const api = (path: string) => `${path}${path.includes('?') ? '&' : '?'}review=${encodeURIComponent(location.pathname)}`
+
 async function get<T>(url: string, as: 'json' | 'text' = 'json'): Promise<T> {
-  const res = await fetch(url)
+  const res = await fetch(api(url))
   if (!res.ok) throw new Error(await res.text())
   return res[as]()
 }
@@ -41,7 +44,7 @@ export function useChangeSet(): [Loaded | undefined, string | undefined] {
         (e) => setError(e.message),
       )
     load()
-    const events = new EventSource('/api/events')
+    const events = new EventSource(api('/api/events'))
     events.addEventListener('change', load)
     return () => events.close()
   }, [])
@@ -99,7 +102,7 @@ export function useMarks(key: string | undefined): [Marks, (files: ReviewFile[],
   const set = useCallback((files: ReviewFile[], reviewed: boolean) => {
     const next = files.reduce((m, f) => mark(m, f.path, f.blob, reviewed), latest.current)
     setMarks((latest.current = next))
-    void fetch('/api/marks', { method: 'PUT', body: JSON.stringify(next) })
+    void fetch(api('/api/marks'), { method: 'PUT', body: JSON.stringify(next) })
   }, [])
   return [marks, set, loaded, head]
 }
@@ -139,7 +142,7 @@ export function useDrafts(key: string | undefined): [Draft[], (next: Draft[]) =>
   }, [key, reload])
   const set = useCallback((next: Draft[]) => {
     setDrafts(next)
-    void fetch('/api/drafts', { method: 'PUT', body: JSON.stringify(next) })
+    void fetch(api('/api/drafts'), { method: 'PUT', body: JSON.stringify(next) })
   }, [])
   return [drafts, set, reload]
 }
