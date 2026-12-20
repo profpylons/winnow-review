@@ -1,0 +1,88 @@
+import type { GitStatusEntry } from '@pierre/trees'
+import { FileTree, useFileTree } from '@pierre/trees/react'
+import { useEffect, useMemo, useRef } from 'react'
+import { createPortal } from 'react-dom'
+import type { ShowOnly } from '../../core/rules'
+import type { ReviewFile } from '../session'
+
+const STATUS = { new: 'added', deleted: 'deleted', 'rename-pure': 'renamed', 'rename-changed': 'renamed', change: 'modified' } as const
+
+interface Props {
+  files: ReviewFile[]
+  shown: Set<string>
+  showOnly: ShowOnly
+  onShowOnly(showOnly: ShowOnly): void
+  onMark(files: ReviewFile[], reviewed: boolean): void
+  onOpen(path: string): void
+}
+
+// Files that are not shown reuse the tree's dimmed `ignored` status.
+const statusOf = (files: ReviewFile[], shown: Set<string>): GitStatusEntry[] =>
+  files.map((f) => ({ path: f.path, status: shown.has(f.path) ? STATUS[f.diff.type] : 'ignored' }))
+
+export function Tree({ files, shown, showOnly, onShowOnly, onMark, onOpen }: Props) {
+  const paths = useMemo(() => files.map((f) => f.path), [files])
+  const latest = useRef({ files, onOpen })
+  latest.current = { files, onOpen }
+
+  const { model } = useFileTree({
+    paths,
+    gitStatus: statusOf(files, shown),
+    initialExpansion: 'open',
+    composition: { contextMenu: { triggerMode: 'both', buttonVisibility: 'when-needed' } },
+    // Otherwise a long name squeezes the ✓ to zero width.
+    unsafeCSS: '[data-item-section="decoration"] { flex: none; }',
+    // Read through a ref: the tree keeps the renderer it was created with.
+    renderRowDecoration: ({ item }) =>
+      latest.current.files.find((f) => f.path === item.path)?.reviewed ? { text: '✓', title: 'Reviewed' } : null,
+    onSelectionChange: (selected) => {
+      if (selected.length === 1 && latest.current.files.some((f) => f.path === selected[0])) latest.current.onOpen(selected[0])
+    },
+  })
+
+  const pathKey = paths.join('\n')
+  useEffect(() => model.resetPaths(paths), [model, pathKey])
+  useEffect(() => {
+    model.setGitStatus(statusOf(files, shown))
+    // setGitStatus skips unchanged statuses; setComposition always repaints, picking up changed ✓ decorations.
+    model.setComposition(model.getComposition())
+  }, [model, files, shown])
+
+  const menuItem = (label: string, run: () => void, close: () => void) => (
+    <button key={label} type="button" onClick={() => (run(), close())}>
+      {label}
+    </button>
+  )
+
+  return (
+    <div
+      className="tree"
+      // The tree middle-truncates long names without hover text, so rows get their full path here.
+      onPointerOver={(e) => {
+        const row = e.nativeEvent.composedPath().find((n): n is Element => n instanceof Element && n.hasAttribute('data-item-path'))
+        if (row && !row.hasAttribute('title')) row.setAttribute('title', row.getAttribute('data-item-path')!)
+      }}
+    >
+      <FileTree
+        model={model}
+        style={{ height: '100%' }}
+        renderContextMenu={(item, { anchorRect, close }) => {
+          const dir = item.path.replace(/\/$/, '')
+          const inside = item.kind === 'directory' ? files.filter((f) => f.path.startsWith(`${dir}/`)) : files.filter((f) => f.path === item.path)
+          const allReviewed = inside.every((f) => f.reviewed)
+          const noun = item.kind === 'directory' ? 'folder' : 'file'
+          const filtered = showOnly.folders.length > 0 || showOnly.query !== ''
+          // Portalled: the navigator panel clips overflow.
+          return createPortal(
+            <div className="menu" data-file-tree-context-menu-root="true" style={{ left: anchorRect.left, top: anchorRect.bottom }}>
+              {menuItem(allReviewed ? `Mark ${noun} not reviewed` : `Mark ${noun} reviewed`, () => onMark(inside, !allReviewed), close)}
+              {item.kind === 'directory' && menuItem('Show only this folder', () => onShowOnly({ ...showOnly, folders: [dir] }), close)}
+              {filtered && menuItem('Show all', () => onShowOnly({ folders: [], query: '' }), close)}
+            </div>,
+            document.body,
+          )
+        }}
+      />
+    </div>
+  )
+}

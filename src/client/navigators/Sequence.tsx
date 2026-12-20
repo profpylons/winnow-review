@@ -1,0 +1,47 @@
+import type { NavItem, Range, SequenceNavigator } from '.'
+import { Truncate } from '../parts/Truncate'
+
+interface Props {
+  navigator: SequenceNavigator
+  items: NavItem[]
+  range: Range
+  placement: 'panel' | 'timeline'
+  onSelect(range: Range): void
+}
+
+export function Sequence({ navigator, items, range: [from, to], placement, onSelect }: Props) {
+  const ranged = navigator.select === 'range'
+  const pick = (i: number, extend: boolean) => onSelect(ranged && extend ? [Math.min(from, i), Math.max(to, i)] : [i, i])
+  const [back, forward] = placement === 'timeline' ? ['ArrowLeft', 'ArrowRight'] : ['ArrowUp', 'ArrowDown']
+
+  return (
+    <nav
+      className={`sequence ${placement}`}
+      aria-label={navigator.title}
+      onKeyDown={(e) => {
+        const step = e.key === back ? -1 : e.key === forward ? 1 : 0
+        if (!step) return
+        e.preventDefault()
+        const i = Math.min(items.length - 1, Math.max(0, (step < 0 ? from : to) + step))
+        pick(i, e.shiftKey)
+      }}
+    >
+      <span className="sequence-title">
+        <strong>{navigator.title}</strong> {from === to ? from + 1 : `${from + 1}–${to + 1}`} of {items.length}
+      </span>
+      <ol>
+        {items.map((item, i) => {
+          const selected = i >= from && i <= to
+          return (
+            <li key={item.id} className={`${selected ? 'selected' : ''} ${i === from ? 'start' : ''} ${i === to ? 'end' : ''}`}>
+              <button type="button" aria-current={selected} tabIndex={i === from ? 0 : -1} onClick={(e) => pick(i, e.shiftKey)}>
+                <Truncate text={item.label} className="label" />
+                <span className="detail">{item.detail}</span>
+              </button>
+            </li>
+          )
+        })}
+      </ol>
+    </nav>
+  )
+}
