@@ -87,6 +87,13 @@ button:disabled { opacity: 0.5; cursor: default; }
 .card-head { display: flex; align-items: center; gap: 6px; padding: 6px 8px; border-bottom: 1px solid var(--border); }
 .card-head button { padding: 1px 8px; }
 .card-body { margin: 0; padding: 8px 12px; white-space: pre-wrap; }
+.suggestion { margin: 0 12px 8px; border: 1px solid var(--border); border-radius: 6px; overflow-x: auto; font-size: 12px; }
+.suggestion div { padding: 0 8px; white-space: pre; }
+.suggestion .del { background: light-dark(#ffebe9, #3c1618); }
+.suggestion .del::before { content: '- '; opacity: 0.6; }
+.suggestion .add { background: light-dark(#dafbe1, #12261e); }
+.suggestion .add::before { content: '+ '; opacity: 0.6; }
+.card .notice { margin: 0 12px; color: light-dark(#9a6700, #d29922); }
 .card.form { border-color: var(--accent); }
 .card.form textarea { display: block; width: 100%; box-sizing: border-box; border: 0; padding: 8px 12px; resize: vertical; font: inherit; background: transparent; color: var(--text); }
 .card .actions, .feedback-panel .actions { display: flex; justify-content: flex-end; gap: 8px; padding: 0 12px 10px; }

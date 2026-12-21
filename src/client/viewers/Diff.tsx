@@ -6,13 +6,15 @@ import {
   type FileDiffMetadata,
   type SelectedLineRange,
 } from '@pierre/diffs'
-import { CodeView, type CodeViewHandle } from '@pierre/diffs/react'
+import { Editor, type FileDiffEditCompleteEvent } from '@pierre/diffs/edit'
+import { CodeView, EditProvider, type CodeViewHandle } from '@pierre/diffs/react'
 import { useMemo, useRef, useState, type Ref } from 'react'
-import type { Anchor, Draft, Side, Thread } from '../../core/feedback'
+import type { Anchor, Draft, DraftKind, Side, Thread } from '../../core/feedback'
+import { suggestionFrom } from '../../core/suggestion'
 import { DraftCard, DraftForm, ThreadCard } from '../feedback/Cards'
 import type { Detail, Focus } from '../navigators'
 import { Truncate } from '../parts/Truncate'
-import type { ReviewFile, Scope } from '../session'
+import { get, type ReviewFile, type Scope } from '../session'
 
 // One shape, not a union: CodeView's annotation type distributes over unions.
 export interface Meta {
@@ -64,6 +66,13 @@ export function DiffViewer({ files, details, openDetails, onToggleDetail, onClos
   const [selected, setSelected] = useState<CodeViewLineSelection | null>(null)
   const [pending, setPending] = useState<Anchor>()
   const [editing, setEditing] = useState<string>()
+  // A suggestion edits the file in place: `editPath` holds it in edit mode; `body` is set once the form is saved.
+  const [editPath, setEditPath] = useState<string>()
+  const [notice, setNotice] = useState<string>()
+  const suggesting = useRef<{ anchor: Anchor; draft?: Draft; body?: string }>(undefined)
+  const heads = useRef(new Map<string, string>()) // each file as loaded at scope.head, before any edit
+  const scopeRef = useRef(scope)
+  scopeRef.current = scope
   const revFor = (side: Side) => (side === 'additions' ? scope.head : scope.base)
 
   const items = useMemo(
@@ -84,10 +93,11 @@ export function DiffViewer({ files, details, openDetails, onToggleDetail, onClos
           fileDiff: f.diff,
           annotations,
           collapsed: f.reviewed,
-          version: hash(JSON.stringify([f.reviewed, annotations.map((a) => a.metadata)])),
+          edit: editPath === f.path,
+          version: hash(JSON.stringify([f.reviewed, editPath === f.path, notice, annotations.map((a) => a.metadata)])),
         }
       }),
-    [files, feedback.threads, feedback.drafts, pending, editing, scope.base, scope.head],
+    [files, feedback.threads, feedback.drafts, pending, editing, scope.base, scope.head, editPath, notice],
   )
 
   const startDraft = (range: SelectedLineRange, path: string) => {
@@ -108,6 +118,17 @@ export function DiffViewer({ files, details, openDetails, onToggleDetail, onClos
       enableLineSelection: true,
       enableGutterUtility: true,
       lineHoverHighlight: 'number',
+      // Editing, and expanding unchanged lines, need both files whole.
+      async loadDiffFiles(fd) {
+        const { base, head } = scopeRef.current
+        const read = (rev: string, path: string, absent: boolean) =>
+          absent ? Promise.resolve('') : get<string>(`/api/file?path=${encodeURIComponent(path)}&rev=${rev}`, 'text')
+        const old = fd.prevName ?? fd.name
+        const [before, after] = await Promise.all([read(base, old, fd.type === 'new'), read(head, fd.name, fd.type === 'deleted')])
+        heads.current.set(fd.name, after)
+        const newFile = { name: fd.name, contents: after }
+        return fd.type === 'rename-pure' ? { oldFile: null, newFile } : { oldFile: { name: old, contents: before }, newFile }
+      },
       onGutterUtilityClick(range, { item }) {
         if (item.type === 'diff') startDraftRef.current(range, item.id)
       },
@@ -115,10 +136,44 @@ export function DiffViewer({ files, details, openDetails, onToggleDetail, onClos
     [diffStyle],
   )
   const byPath = useMemo(() => new Map(files.map((f) => [f.path, f])), [files])
-  const close = () => (setPending(undefined), setEditing(undefined), setSelected(null))
+  const endSuggesting = () => ((suggesting.current = undefined), setEditPath(undefined), setNotice(undefined))
+  const close = () => (endSuggesting(), setPending(undefined), setEditing(undefined), setSelected(null))
+  const onKind = (kind: DraftKind, anchor: Anchor, draft?: Draft) => {
+    if (kind !== 'suggestion') return endSuggesting()
+    suggesting.current = { anchor, draft }
+    setEditPath(anchor.path)
+  }
+  // The edit becomes a draft and the file goes back as it was: suggestions never change the diff.
+  const completeEdit = (event: FileDiffEditCompleteEvent<Meta, undefined>, path: string) => {
+    const s = suggesting.current
+    if (s?.body === undefined || !event.newFile) return
+    const found = suggestionFrom(heads.current.get(path) ?? '', event.newFile.contents, s.anchor.start, s.anchor.end)
+    if (!found) {
+      s.body = undefined
+      setNotice('Edit the code to suggest a change.')
+      setEditPath(path)
+      return
+    }
+    feedback.save({
+      id: s.draft?.id ?? crypto.randomUUID(),
+      kind: 'suggestion',
+      anchor: { ...s.anchor, start: found.start, end: found.end },
+      lineText: found.original[0],
+      original: found.original,
+      replacement: found.replacement,
+      body: s.body,
+      state: 'open',
+    })
+    close()
+  }
 
   return (
+    <EditProvider createEditor={(type, options, key) => new Editor(type, options, key)}>
     <CodeView<Meta>
+      onItemEditComplete={(event, item) => {
+        if (item.type === 'diff') completeEdit(event as FileDiffEditCompleteEvent<Meta, undefined>, item.id)
+        return 'reject'
+      }}
       ref={ref}
       items={items}
       options={options}
@@ -160,8 +215,14 @@ export function DiffViewer({ files, details, openDetails, onToggleDetail, onClos
             <DraftForm
               anchor={meta.form}
               draft={meta.draft}
+              notice={notice}
               onCancel={close}
+              onKind={(kind) => onKind(kind, meta.form!, meta.draft)}
               onSave={(kind, body) => {
+                if (kind === 'suggestion' && suggesting.current) {
+                  suggesting.current.body = body
+                  return setEditPath(undefined)
+                }
                 const diff = byPath.get(item.id)!.diff
                 feedback.save(
                   meta.draft
@@ -176,6 +237,7 @@ export function DiffViewer({ files, details, openDetails, onToggleDetail, onClos
         return <DraftCard draft={draft} onEdit={() => (setPending(undefined), setEditing(draft.id))} onDelete={() => feedback.remove(draft.id)} />
       }}
     />
+    </EditProvider>
   )
 }
 

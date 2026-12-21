@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { agentPrompt } from '../../core/agent'
 import type { Draft, Placement, Post, Thread, Verdict } from '../../core/feedback'
 import { api, get, type Loaded } from '../session'
-import { KIND_LABEL, lines, PostView } from './Cards'
+import { KIND_LABEL, lines, PostView, SuggestionDiff } from './Cards'
 
 interface Props {
   changeSet: Loaded
@@ -31,7 +31,8 @@ export function FeedbackPanel({ changeSet, drafts, onDrafts, onSubmitted, onClos
   const stacked = !!changeSet.stack
   const opened = changeSet.pullRequest?.number
   const open = drafts.filter((d) => d.state === 'open')
-  const toPost = pr ? open.filter((d) => d.kind === 'comment') : []
+  const toPost = pr ? open.filter((d) => d.kind !== 'agent') : []
+  const suggestions = open.filter((d) => d.kind === 'suggestion')
   const forAgent = pr ? open.filter((d) => d.kind === 'agent') : open
   const unplaced = toPost.filter((d) => d.anchor && placements[d.id] === null)
   const draftKey = open.map((d) => `${d.id}:${d.anchor?.start}`).join()
@@ -60,6 +61,12 @@ export function FeedbackPanel({ changeSet, drafts, onDrafts, onSubmitted, onClos
   const copy = async () => {
     await navigator.clipboard.writeText(agentPrompt(changeSet.title, changeSet.head, forAgent))
     setStatus({ text: `Copied ${forAgent.length} for an AI agent` })
+  }
+  const copyPatch = async () => {
+    const { patch, skipped } = await get<{ patch: string; skipped: string[] }>('/api/suggestions.patch')
+    await navigator.clipboard.writeText(patch)
+    const applied = suggestions.length - skipped.length
+    setStatus({ text: `Copied a patch of ${applied} suggestion${applied === 1 ? '' : 's'}${skipped.length ? `; ${skipped.length} left out, their lines have changed` : ''}` })
   }
   const submit = async () => {
     setStatus({ text: 'Submitting…' })
@@ -119,8 +126,8 @@ export function FeedbackPanel({ changeSet, drafts, onDrafts, onSubmitted, onClos
             {open.length === 0 && <p className="muted">Nothing yet. Use the + beside a line number to add feedback.</p>}
             {open.map((d) => {
               const at = placements[d.id]
-              const flagged = pr && d.kind === 'comment' && d.anchor && at === null
-              const posted = pr && d.kind === 'comment'
+              const flagged = pr && d.kind !== 'agent' && d.anchor && at === null
+              const posted = pr && d.kind !== 'agent'
               return (
                 <div key={d.id} className={`card batch-item ${flagged ? 'flagged' : ''}`}>
                   <span className="tag">
@@ -134,9 +141,10 @@ export function FeedbackPanel({ changeSet, drafts, onDrafts, onSubmitted, onClos
                       {at && !stacked && (at.start !== d.anchor.start || at.end !== d.anchor.end) && ` → line ${at.end} at PR head`}
                     </span>
                   )}
-                  <p className="card-body">{d.body}</p>
+                  {d.body && <p className="card-body">{d.body}</p>}
+                  {d.kind === 'suggestion' && <SuggestionDiff draft={d} />}
                   <div className="actions">
-                    {flagged && (
+                    {flagged && d.kind === 'comment' && (
                       <button type="button" onClick={() => replace({ ...d, anchor: undefined, body: `${d.anchor!.path} ${lines(d.anchor!)}: ${d.body}` })}>
                         Post as general comment
                       </button>
@@ -199,6 +207,11 @@ export function FeedbackPanel({ changeSet, drafts, onDrafts, onSubmitted, onClos
           <button type="button" disabled={!forAgent.length} onClick={() => void copy()}>
             Copy {forAgent.length} for AI agent
           </button>
+          {!pr && suggestions.length > 0 && (
+            <button type="button" onClick={() => void copyPatch()}>
+              Copy patch of {suggestions.length}
+            </button>
+          )}
           {pr && (
             <button type="submit" className="primary" disabled={unplaced.length > 0 || (!toPost.length && !summary.trim())}>
               {reviews.size > 1 ? `Submit ${reviews.size} reviews` : `Submit review · ${toPost.length} to #${[...reviews][0] ?? opened}`}
