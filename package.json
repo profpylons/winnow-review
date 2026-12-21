@@ -35,7 +35,8 @@
   "dependencies": {
     "@hono/node-server": "^2.1.13",
     "hono": "^5.0.3",
-    "picomatch": "^4.0.7"
+    "picomatch": "^4.0.7",
+    "pyright": "1.1.414"
   },
   "devDependencies": {
     "@pierre/diffs": "1.7.3",

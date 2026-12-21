@@ -3,12 +3,14 @@ import { serveStatic } from '@hono/node-server/serve-static'
 import { Hono } from 'hono'
 import { streamSSE } from 'hono/streaming'
 import { revisionsOf, WORKTREE, type ChangeSet } from '../core/changeset.js'
+import type { FunctionGraph } from '../core/callgraph.js'
 import type { Draft, Placement, Thread, Verdict } from '../core/feedback.js'
 import type { Marks } from '../core/marks.js'
 import { classify } from '../core/classify.js'
 import { pairTests, type Pairing } from '../core/pairing.js'
 import { AddressError, argFor } from '../core/url.js'
 import type { Plugin } from '../plugin.js'
+import { CallGraphs, changedLines } from './callgraph.js'
 import { sourceFor } from './config.js'
 import { placeDraft, pullRequests, submit, suggestionsPatch, threadsIn, Unplaced } from './feedback.js'
 import type { Repo } from './git.js'
@@ -31,6 +33,7 @@ interface Review {
   threads?: Promise<Thread[]>
   files?: Promise<string[]> // every file at head
   pairs?: Promise<Pairs>
+  callGraphs?: Map<string, Promise<FunctionGraph[]>> // by changed file
 }
 
 interface Pairs {
@@ -68,7 +71,12 @@ export async function createApp({ repo, plugins, arg, name, clientDir }: Options
                 const same = next.base === r.changeSet.base && next.head === r.changeSet.head && next.head !== WORKTREE
                 r.changeSet = next
                 r.threads = undefined
-                if (!same) r.files = r.pairs = undefined
+                if (!same) r.files = r.pairs = r.callGraphs = undefined
+                // The working tree moved under pyright, which reads it in place.
+                if (next.head === WORKTREE) {
+                  void callGraphs.get(WORKTREE)?.then((g) => g.close(), () => {})
+                  callGraphs.delete(WORKTREE)
+                }
                 r.listeners.forEach((notify) => notify(same ? 'threads' : 'change'))
               })
               .finally(() => (r.reloading = undefined))),
@@ -94,6 +102,17 @@ export async function createApp({ repo, plugins, arg, name, clientDir }: Options
     ).then((all) => all.flat())
     r.threads.catch(() => (r.threads = undefined))
     return r.threads
+  }
+  // One pyright per revision, started on the first call graph asked for.
+  const callGraphs = new Map<string, Promise<CallGraphs>>()
+  const callGraphsAt = (head: string) => {
+    let graphs = callGraphs.get(head)
+    if (!graphs) {
+      graphs = CallGraphs.open(repo, head)
+      callGraphs.set(head, graphs)
+      graphs.catch(() => callGraphs.delete(head))
+    }
+    return graphs
   }
   // Hosts are slow to ask, and their answers here do not change while the server runs.
   const rendered = new Map<string, Promise<string>>()
@@ -144,6 +163,20 @@ export async function createApp({ repo, plugins, arg, name, clientDir }: Options
       const files = rev === r.changeSet.head ? filesOf(r) : revisionsOf(r.changeSet).has(rev) ? repo.files(rev) : Promise.resolve([])
       if (!path || !(await files).includes(path)) return c.text('Not a file of this review', 404)
       return c.text((await repo.readMany(rev, [path])).get(path) ?? '')
+    })
+    .get('/api/callgraph', async (c) => {
+      const r = c.get('review')
+      const path = c.req.query('path') ?? ''
+      const { base, head } = r.changeSet
+      if (!path.endsWith('.py') || !(await repo.changedFiles(base, head)).includes(path)) return c.text('Not a changed Python file of this review', 404)
+      r.callGraphs ??= new Map()
+      let graphs = r.callGraphs.get(path)
+      if (!graphs) {
+        graphs = (async () => (await callGraphsAt(head)).graphs(path, changedLines(await repo.diff(base, head, path))))()
+        r.callGraphs.set(path, graphs)
+        graphs.catch(() => r.callGraphs?.delete(path))
+      }
+      return c.json(await graphs)
     })
     .get('/api/marks', async (c) => c.json(await state.marks(c.get('review').changeSet)))
     .put('/api/marks', async (c) => (await state.saveMarks(c.get('review').changeSet, await c.req.json<Marks>()), c.body(null, 204)))
