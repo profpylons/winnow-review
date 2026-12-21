@@ -1,4 +1,4 @@
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { parsePatchFiles } from '@pierre/diffs'
 import { beforeAll, describe, expect, it } from 'vitest'
@@ -180,6 +180,37 @@ describe('api', () => {
     await save({ 'b.ts': { def: true } }, other)
     await save({ 'a.ts': { abc: false } }, other)
     expect((await (await server.request('/api/marks')).json()).marks).toEqual({ 'a.ts': { abc: false }, 'b.ts': { def: true } })
+  })
+
+  it('serves a file of the review at its base too, but not at revisions outside the review', async () => {
+    const root = repoWithBranch()
+    const server = await app(root)
+    const main = git(root, 'rev-parse', 'main')
+    git(root, 'checkout', '-q', '-b', 'side', 'main')
+    const unrelated = commit(root, 'elsewhere', { 'a.ts': 'z\n' })
+    git(root, 'checkout', '-q', 'feature')
+    expect(await (await server.request(`/api/file?path=a.ts&rev=${main}`)).text()).toBe('a\n')
+    expect((await server.request(`/api/file?path=a.ts&rev=${unrelated}`)).status).toBe(404)
+  })
+
+  it('turns suggestions into a patch that git applies to the review head', async () => {
+    const root = repoWithBranch()
+    commit(root, 'more b', { 'b.ts': 'b\nc\nd\n' })
+    const server = await app(root)
+    const head = git(root, 'rev-parse', 'feature')
+    const anchor = (start: number) => ({ path: 'b.ts', side: 'additions', start, end: start, rev: head })
+    const drafts = [
+      { id: 's1', kind: 'suggestion', anchor: anchor(1), body: '', state: 'open', original: ['b'], replacement: ['B'] },
+      { id: 's3', kind: 'suggestion', anchor: anchor(3), body: '', state: 'open', original: ['d'], replacement: ['D', 'E'] },
+      { id: 'stale', kind: 'suggestion', anchor: anchor(2), body: '', state: 'open', original: ['not c'], replacement: ['C'] },
+    ]
+    await server.request('/api/drafts', { method: 'PUT', body: JSON.stringify(drafts) })
+
+    const { patch, skipped } = await (await server.request('/api/suggestions.patch')).json()
+    expect(skipped).toEqual(['stale'])
+    writeFileSync(join(root, 'suggested.patch'), patch)
+    git(root, 'apply', 'suggested.patch')
+    expect(readFileSync(join(root, 'b.ts'), 'utf8')).toBe('B\nc\nD\nE\n')
   })
 
   it('refuses revisions that are not commit shas, so nothing reaches git as an option', async () => {

@@ -51,6 +51,26 @@ describe('submitting a review', () => {
     expect(after.map((d) => [d.id, d.state])).toEqual([['c', 'submitted'], ['g', 'submitted'], ['a', 'open']])
   })
 
+  it('posts a suggestion made on an earlier commit as a GitHub suggestion on its lines at the PR head', async () => {
+    const { dir, reviewer, commits } = pullRequest({ 'a.ts': ten }, [{ 'a.ts': changed }, { 'a.ts': `x\ny\nz\n${changed}` }])
+    const server = await app(reviewer)
+    const suggestion = { ...onLine5(commits[0], 'suggestion', 'Digits?', 's'), original: ['line five'], replacement: ['line 5'] }
+    await server.request('/api/drafts', put([suggestion]))
+
+    expect((await server.request('/api/submit', post({ verdict: 'comment', body: '' }))).status).toBe(200)
+    const review = JSON.parse(readFileSync(join(dir, 'review-7.json'), 'utf8'))
+    expect(review.comments).toEqual([{ path: 'a.ts', line: 8, side: 'RIGHT', body: 'Digits?\n\n```suggestion\nline 5\n```' }])
+  })
+
+  it('holds back a suggestion whose lines a later commit changed', async () => {
+    const { reviewer, commits } = pullRequest({ 'a.ts': ten }, [{ 'a.ts': changed }, { 'a.ts': changed.replace('line five', 'line FIVE') }])
+    const server = await app(reviewer)
+    await server.request('/api/drafts', put([{ ...onLine5(commits[0], 'suggestion', '', 's'), original: ['line five'], replacement: ['line 5'] }]))
+
+    expect(await (await server.request('/api/placements')).json()).toEqual({ s: null })
+    expect((await server.request('/api/submit', post({ verdict: 'comment', body: '' }))).status).toBe(409)
+  })
+
   it('posts nothing while a comment sits on a line a later commit removed', async () => {
     const { dir, reviewer, commits } = pullRequest({ 'a.ts': ten }, [{ 'a.ts': changed }, { 'a.ts': changed.replace('line five\n', '') }])
     const server = await app(reviewer)

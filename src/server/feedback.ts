@@ -1,6 +1,7 @@
 import { inDiff, lineMap } from '../core/anchor.js'
 import type { ChangeSet } from '../core/changeset.js'
 import type { Anchor, Draft, Placement, Thread, Verdict } from '../core/feedback.js'
+import { suggestionBody } from '../core/suggestion.js'
 import type { ReviewComment, ReviewHost } from '../plugin.js'
 import type { Repo } from './git.js'
 
@@ -85,6 +86,43 @@ export async function place(repo: Repo, cs: ChangeSet, anchor: Anchor): Promise<
   return undefined
 }
 
+const sameLines = (text: string, [start, end]: [number, number], lines: string[]) => JSON.stringify(text.split('\n').slice(start - 1, end)) === JSON.stringify(lines)
+
+/** Where a draft goes; a suggestion only where its lines still read as when it was written. */
+export async function placeDraft(repo: Repo, cs: ChangeSet, d: Draft): Promise<Placement | undefined> {
+  const at = d.anchor && (await place(repo, cs, d.anchor))
+  if (!at || d.kind !== 'suggestion') return at
+  const head = pullRequests(cs).find((p) => p.number === at.pr)!.head
+  return sameLines(await repo.read(head, d.anchor!.path), [at.start, at.end], d.original!) ? at : undefined
+}
+
+/** A patch applying open suggestions to the review's head, for `git apply`; those whose lines changed since are skipped. */
+export async function suggestionsPatch(repo: Repo, cs: ChangeSet, drafts: Draft[]) {
+  const open = drafts.filter((d) => d.kind === 'suggestion' && d.state === 'open' && d.anchor)
+  const present = new Set(await repo.files(cs.head))
+  const skipped = open.filter((d) => !present.has(d.anchor!.path)).map((d) => d.id)
+  let patch = ''
+  for (const path of new Set(open.map((d) => d.anchor!.path).filter((p) => present.has(p)))) {
+    const before = await repo.read(cs.head, path)
+    const m = mapper(repo, path)
+    const edits: { d: Draft; at: [number, number] }[] = []
+    for (const d of open.filter((d) => d.anchor!.path === path)) {
+      const at = await m.map(d.anchor!.rev, cs.head, [d.anchor!.start, d.anchor!.end])
+      if (at && sameLines(before, at, d.original!)) edits.push({ d, at })
+      else skipped.push(d.id)
+    }
+    // Bottom first, so earlier line numbers stay put; one overlapping the edit below it is skipped.
+    const lines = before.split('\n')
+    let floor = Infinity
+    for (const { d, at } of edits.sort((x, y) => y.at[0] - x.at[0])) {
+      if (at[1] >= floor) skipped.push(d.id)
+      else (lines.splice(at[0] - 1, at[1] - at[0] + 1, ...d.replacement!), (floor = at[0]))
+    }
+    patch += await repo.patch(path, before, lines.join('\n'))
+  }
+  return { patch, skipped }
+}
+
 /** Threads re-counted for a view of base..head, such as one commit; threads whose lines are gone there are left out. */
 export async function threadsIn(repo: Repo, cs: ChangeSet, threads: Thread[], base: string, head: string): Promise<Thread[]> {
   const prs = pullRequests(cs)
@@ -105,17 +143,17 @@ export async function threadsIn(repo: Repo, cs: ChangeSet, threads: Thread[], ba
 
 export class Unplaced extends Error {
   constructor(readonly ids: string[]) {
-    super('Some comments no longer exist in any pull request')
+    super('Some comments no longer exist in any pull request, or their suggested lines have changed')
   }
 }
 
 /**
  * Sends open comments as one review per pull request they land on; the summary, general comments and verdict go to
- * the pull request that was opened. Agent instructions are never posted. Returns each submitted draft's review url.
+ * the pull request that was opened; suggestions go as GitHub suggestions. Agent instructions are never posted. Returns each submitted draft's review url.
  */
 export async function submit(repo: Repo, cs: ChangeSet, host: ReviewHost, drafts: Draft[], verdict: Verdict, summary: string) {
-  const open = drafts.filter((d) => d.kind === 'comment' && d.state === 'open')
-  const placed = await Promise.all(open.map(async (d) => ({ d, at: d.anchor && (await place(repo, cs, d.anchor)) })))
+  const open = drafts.filter((d) => d.kind !== 'agent' && d.state === 'open')
+  const placed = await Promise.all(open.map(async (d) => ({ d, at: await placeDraft(repo, cs, d) })))
   const unplaced = placed.filter(({ d, at }) => d.anchor && !at).map(({ d }) => d.id)
   if (unplaced.length) throw new Unplaced(unplaced)
 
@@ -124,7 +162,9 @@ export async function submit(repo: Repo, cs: ChangeSet, host: ReviewHost, drafts
   const urls: Record<string, string> = {}
   for (const pr of pullRequests(cs)) {
     const comments: ReviewComment[] = placed.flatMap(({ d, at }) =>
-      at?.pr === pr.number && d.anchor ? [{ path: d.anchor.path, side: d.anchor.side, start: at.start, end: at.end, body: d.body }] : [],
+      at?.pr === pr.number && d.anchor
+        ? [{ path: d.anchor.path, side: d.anchor.side, start: at.start, end: at.end, body: d.kind === 'suggestion' ? suggestionBody(d.body, d.replacement!) : d.body }]
+        : [],
     )
     const isOpened = pr.number === opened
     // GitHub refuses an empty comment-only review.

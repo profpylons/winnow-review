@@ -1,7 +1,8 @@
 import { execFile } from 'node:child_process'
 import { watch } from 'node:fs'
-import { readFile } from 'node:fs/promises'
-import { join, resolve } from 'node:path'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { dirname, join, resolve } from 'node:path'
 import { promisify } from 'node:util'
 import { WORKTREE, type Commit } from '../core/changeset.js'
 
@@ -60,6 +61,23 @@ export class Repo {
       ),
     )
     return (await this.git(...DIFF, base)) + added.join('')
+  }
+
+  /** A patch turning `before` into `after` at `path`, as `git apply` takes it. */
+  async patch(path: string, before: string, after: string): Promise<string> {
+    const dir = await mkdtemp(join(tmpdir(), 'winnow-patch-'))
+    try {
+      for (const [side, text] of [['a', before], ['b', after]]) {
+        await mkdir(dirname(join(dir, side, path)), { recursive: true })
+        await writeFile(join(dir, side, path), text)
+      }
+      return await exec('git', [...GIT, 'diff', '--no-index', '--no-ext-diff', '--no-prefix', '--', `a/${path}`, `b/${path}`], { cwd: dir, ...MAX }).then(
+        (r) => r.stdout,
+        (e) => (e.code === 1 ? (e.stdout as string) : Promise.reject(e)),
+      )
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
   }
 
   async read(rev: string, path: string): Promise<string> {
