@@ -48,7 +48,7 @@ export function DraftForm({ anchor, draft, notice, onCancel, onKind, onSave }: F
           ref={textarea}
           rows={3}
           value={body}
-          placeholder={kind === 'agent' ? 'What should an agent change here?' : kind === 'suggestion' ? 'Edit the code above; a note is optional' : 'Leave a comment'}
+          placeholder={kind === 'agent' ? 'What should an AI agent change here? Not posted: copy it to your AI session from Feedback.' : kind === 'suggestion' ? 'Edit the code above; a note is optional' : 'Leave a comment'}
           onChange={(e) => setBody(e.currentTarget.value)}
           onKeyDown={(e) => {
             if (e.key === 'Escape') onCancel()

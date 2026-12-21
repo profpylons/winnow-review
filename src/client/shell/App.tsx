@@ -143,6 +143,7 @@ export function App() {
   const progressNow = useMemo(() => selected && progress(selected, marks), [selected, marks])
   const progressAll = useMemo(() => allFiles && (!sinceReview || changedFiles) ? progress(allFiles, marks, changed) : undefined, [allFiles, marks, changed, sinceReview, changedFiles])
   useCelebrations(progressNow, progressAll, marksLoaded, changeSet?.key, scope && `${scope.base}..${scope.head}:${focus?.selected ?? ''}`, toast)
+  const openDrafts = drafts.filter((d) => d.state === 'open').length
   const feedback: Feedback = useMemo(
     () => ({
       drafts,
@@ -231,12 +232,13 @@ export function App() {
         </nav>
         <Stats
           progress={progressNow}
-          drafts={drafts.filter((d) => d.state === 'open').length}
+          drafts={openDrafts}
           posted={drafts.filter((d) => d.state === 'submitted').length}
           pullRequest={changeSet.canSubmit}
+          onOpenFeedback={() => setPanel(true)}
         />
-        <button type="button" aria-pressed={panel} onClick={() => setPanel(!panel)}>
-          Feedback
+        <button type="button" className={openDrafts && !panel ? 'primary' : undefined} aria-pressed={panel} onClick={() => setPanel(!panel)}>
+          Feedback{openDrafts ? ` · ${openDrafts}` : ''}
         </button>
       </header>
       <ChangeMap files={selected} onOpen={open} />

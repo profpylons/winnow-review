@@ -34,12 +34,12 @@ describe('submitting a review', () => {
     const server = await app(reviewer)
     const drafts: Draft[] = [
       onLine5(commits[0], 'comment', 'Spell it out?', 'c'),
-      { id: 'g', kind: 'comment', body: 'Overall fine.', state: 'open' },
+      { id: 'g', kind: 'comment', body: 'LGTM\n\nOverall fine.', state: 'open' },
       onLine5(commits[0], 'agent', 'Add a test', 'a'),
     ]
     await server.request('/api/drafts', put(drafts))
 
-    expect((await server.request('/api/submit', post({ verdict: 'approve', body: 'LGTM' }))).status).toBe(200)
+    expect((await server.request('/api/submit', post({ verdict: 'approve' }))).status).toBe(200)
     const review = JSON.parse(readFileSync(join(dir, 'review-7.json'), 'utf8'))
     expect(review).toEqual({
       commit_id: commits[1],
@@ -57,7 +57,7 @@ describe('submitting a review', () => {
     const suggestion = { ...onLine5(commits[0], 'suggestion', 'Digits?', 's'), original: ['line five'], replacement: ['line 5'] }
     await server.request('/api/drafts', put([suggestion]))
 
-    expect((await server.request('/api/submit', post({ verdict: 'comment', body: '' }))).status).toBe(200)
+    expect((await server.request('/api/submit', post({ verdict: 'comment' }))).status).toBe(200)
     const review = JSON.parse(readFileSync(join(dir, 'review-7.json'), 'utf8'))
     expect(review.comments).toEqual([{ path: 'a.ts', line: 8, side: 'RIGHT', body: 'Digits?\n\n```suggestion\nline 5\n```' }])
   })
@@ -68,7 +68,7 @@ describe('submitting a review', () => {
     await server.request('/api/drafts', put([{ ...onLine5(commits[0], 'suggestion', '', 's'), original: ['line five'], replacement: ['line 5'] }]))
 
     expect(await (await server.request('/api/placements')).json()).toEqual({ s: null })
-    expect((await server.request('/api/submit', post({ verdict: 'comment', body: '' }))).status).toBe(409)
+    expect((await server.request('/api/submit', post({ verdict: 'comment' }))).status).toBe(409)
   })
 
   it('posts nothing while a comment sits on a line a later commit removed', async () => {
@@ -76,7 +76,7 @@ describe('submitting a review', () => {
     const server = await app(reviewer)
     await server.request('/api/drafts', put([onLine5(commits[0], 'comment', 'Spell it out?', 'c')]))
 
-    const res = await server.request('/api/submit', post({ verdict: 'comment', body: '' }))
+    const res = await server.request('/api/submit', post({ verdict: 'comment' }))
     expect(res.status).toBe(409)
     expect(await res.json()).toEqual({ unplaced: ['c'] })
     expect(existsSync(join(dir, 'review-7.json'))).toBe(false)

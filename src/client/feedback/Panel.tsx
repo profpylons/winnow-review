@@ -24,7 +24,6 @@ export function FeedbackPanel({ changeSet, drafts, onDrafts, onSubmitted, onClos
   const [conversation, setConversation] = useState<{ posts: Post[]; outdated: Thread[] }>()
   const [placements, setPlacements] = useState<Record<string, Placement | null>>({})
   const [general, setGeneral] = useState('')
-  const [summary, setSummary] = useState('')
   const [verdict, setVerdict] = useState<Verdict>('comment')
   const [status, setStatus] = useState<{ text: string; urls?: string[] }>()
 
@@ -32,12 +31,17 @@ export function FeedbackPanel({ changeSet, drafts, onDrafts, onSubmitted, onClos
   const opened = changeSet.pullRequest?.number
   const open = drafts.filter((d) => d.state === 'open')
   const toPost = pr ? open.filter((d) => d.kind !== 'agent') : []
+  const onLines = toPost.filter((d) => d.anchor)
   const suggestions = open.filter((d) => d.kind === 'suggestion')
+  // On a pull request, general comments are the review's message, edited in one box.
+  const messageDrafts = toPost.filter((d) => !d.anchor)
+  const message = messageDrafts.map((d) => d.body).join('\n\n')
+  const listed = open.filter((d) => !messageDrafts.includes(d))
   const forAgent = pr ? open.filter((d) => d.kind === 'agent') : open
   const unplaced = toPost.filter((d) => d.anchor && placements[d.id] === null)
   const draftKey = open.map((d) => `${d.id}:${d.anchor?.start}`).join()
   const reviews = new Set(toPost.flatMap((d) => (d.anchor ? (placements[d.id] ? [placements[d.id]!.pr] : []) : [opened!])))
-  if (summary.trim() || verdict !== 'comment') reviews.add(opened!)
+  if (message.trim() || verdict !== 'comment') reviews.add(opened!)
 
   useEffect(() => {
     if (pr) get<Record<string, Placement | null>>('/api/placements').then(setPlacements)
@@ -53,14 +57,19 @@ export function FeedbackPanel({ changeSet, drafts, onDrafts, onSubmitted, onClos
 
   const replace = (d: Draft) => onDrafts(drafts.map((x) => (x.id === d.id ? d : x)))
   const remove = (id: string) => onDrafts(drafts.filter((x) => x.id !== id))
+  const setMessage = (text: string) =>
+    onDrafts([
+      ...drafts.filter((d) => !messageDrafts.includes(d)),
+      ...(text ? [{ id: messageDrafts[0]?.id ?? crypto.randomUUID(), kind: 'comment' as const, body: text, state: 'open' as const }] : []),
+    ])
   const addGeneral = () => {
     if (!general.trim()) return
-    onDrafts([...drafts, { id: crypto.randomUUID(), kind: pr ? 'comment' : 'agent', body: general.trim(), state: 'open' }])
+    onDrafts([...drafts, { id: crypto.randomUUID(), kind: 'agent', body: general.trim(), state: 'open' }])
     setGeneral('')
   }
   const copy = async () => {
     await navigator.clipboard.writeText(agentPrompt(changeSet.title, changeSet.head, forAgent))
-    setStatus({ text: `Copied ${forAgent.length} for an AI agent` })
+    setStatus({ text: `Copied ${forAgent.length} to the clipboard as a prompt: paste it into your AI coding session.` })
   }
   const copyPatch = async () => {
     const { patch, skipped } = await get<{ patch: string; skipped: string[] }>('/api/suggestions.patch')
@@ -70,10 +79,9 @@ export function FeedbackPanel({ changeSet, drafts, onDrafts, onSubmitted, onClos
   }
   const submit = async () => {
     setStatus({ text: 'Submitting…' })
-    const res = await fetch(api('/api/submit'), { method: 'POST', body: JSON.stringify({ verdict, body: summary }) })
+    const res = await fetch(api('/api/submit'), { method: 'POST', body: JSON.stringify({ verdict }) })
     if (res.ok) {
       const { urls } = await res.json()
-      setSummary('')
       setStatus({ text: urls.length === 1 ? 'Review submitted' : `${urls.length} reviews submitted`, urls })
       setConversation(undefined)
       onSubmitted()
@@ -123,8 +131,8 @@ export function FeedbackPanel({ changeSet, drafts, onDrafts, onSubmitted, onClos
 
         {tab === 'batch' && (
           <>
-            {open.length === 0 && <p className="muted">Nothing yet. Use the + beside a line number to add feedback.</p>}
-            {open.map((d) => {
+            {listed.length === 0 && <p className="muted">Nothing yet. Use the + beside a line number to add feedback.</p>}
+            {listed.map((d) => {
               const at = placements[d.id]
               const flagged = pr && d.kind !== 'agent' && d.anchor && at === null
               const posted = pr && d.kind !== 'agent'
@@ -156,13 +164,17 @@ export function FeedbackPanel({ changeSet, drafts, onDrafts, onSubmitted, onClos
                 </div>
               )
             })}
-            <label className="stack">
-              <span>{pr ? 'General comment' : 'General note'}</span>
-              <textarea rows={2} value={general} onChange={(e) => setGeneral(e.currentTarget.value)} />
-            </label>
-            <button type="button" disabled={!general.trim()} onClick={addGeneral}>
-              Add to {pr ? 'batch' : 'notes'}
-            </button>
+            {!pr && (
+              <>
+                <label className="stack">
+                  <span>General note</span>
+                  <textarea rows={2} value={general} onChange={(e) => setGeneral(e.currentTarget.value)} />
+                </label>
+                <button type="button" disabled={!general.trim()} onClick={addGeneral}>
+                  Add to notes
+                </button>
+              </>
+            )}
           </>
         )}
       </div>
@@ -177,8 +189,8 @@ export function FeedbackPanel({ changeSet, drafts, onDrafts, onSubmitted, onClos
         {pr && (
           <>
             <label className="stack">
-              <span>Summary</span>
-              <textarea rows={2} value={summary} onChange={(e) => setSummary(e.currentTarget.value)} />
+              <span>Review message</span>
+              <textarea rows={3} value={message} placeholder="Sent with your verdict, at the top of your review" onChange={(e) => setMessage(e.currentTarget.value)} />
             </label>
             <fieldset className="verdict">
               <legend className="visually-hidden">Verdict</legend>
@@ -204,8 +216,13 @@ export function FeedbackPanel({ changeSet, drafts, onDrafts, onSubmitted, onClos
           </p>
         )}
         <div className="actions">
-          <button type="button" disabled={!forAgent.length} onClick={() => void copy()}>
-            Copy {forAgent.length} for AI agent
+          <button
+            type="button"
+            disabled={!forAgent.length}
+            title="Agent instructions, with file and line references, as a prompt to paste into your AI coding session"
+            onClick={() => void copy()}
+          >
+            Copy AI prompt to clipboard ({forAgent.length})
           </button>
           {!pr && suggestions.length > 0 && (
             <button type="button" onClick={() => void copyPatch()}>
@@ -213,8 +230,8 @@ export function FeedbackPanel({ changeSet, drafts, onDrafts, onSubmitted, onClos
             </button>
           )}
           {pr && (
-            <button type="submit" className="primary" disabled={unplaced.length > 0 || (!toPost.length && !summary.trim())}>
-              {reviews.size > 1 ? `Submit ${reviews.size} reviews` : `Submit review · ${toPost.length} to #${[...reviews][0] ?? opened}`}
+            <button type="submit" className="primary" disabled={unplaced.length > 0 || (!toPost.length && verdict === 'comment')}>
+              {reviews.size > 1 ? `Submit ${reviews.size} reviews` : `Submit review · ${onLines.length} to #${[...reviews][0] ?? opened}`}
             </button>
           )}
         </div>

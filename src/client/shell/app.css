@@ -130,6 +130,8 @@ button:disabled { opacity: 0.5; cursor: default; }
 
 .tiles { flex: none; display: flex; gap: 6px; }
 .tile { display: flex; flex-direction: column; justify-content: center; padding: 2px 10px; border-radius: 6px; line-height: 1.2; }
+button.tile { border: none; text-align: left; }
+button.tile:hover { background: var(--hover); }
 .tile .caption { font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); }
 .tile .value { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .tile .value .muted { font-weight: 400; }

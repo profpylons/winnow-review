@@ -6,9 +6,10 @@ interface Props {
   drafts: number
   posted: number
   pullRequest: boolean
+  onOpenFeedback(): void
 }
 
-export function Stats({ progress: p, drafts, posted, pullRequest }: Props) {
+export function Stats({ progress: p, drafts, posted, pullRequest, onOpenFeedback }: Props) {
   return (
     <div className="tiles">
       <div className="tile" data-hop-target>
@@ -28,10 +29,10 @@ export function Stats({ progress: p, drafts, posted, pullRequest }: Props) {
           <Count value={p.toRead.files} /> <span className="muted">/ {p.total.files}</span>
         </span>
       </div>
-      <div className="tile">
+      <button type="button" className="tile" title="Open the feedback panel" onClick={onOpenFeedback}>
         <span className="caption">{pullRequest ? 'Comments' : 'Notes'}</span>
         <span className="value">
-          <Count value={drafts} /> <span className="muted">{pullRequest ? 'drafts' : 'open'}</span>
+          <Count value={drafts} /> <span className="muted">{pullRequest ? (drafts === 1 ? 'draft' : 'drafts') : 'open'}</span>
           {pullRequest && (
             <>
               {' · '}
@@ -39,7 +40,7 @@ export function Stats({ progress: p, drafts, posted, pullRequest }: Props) {
             </>
           )}
         </span>
-      </div>
+      </button>
     </div>
   )
 }

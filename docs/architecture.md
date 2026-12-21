@@ -41,7 +41,7 @@ A diff source turns the command-line argument into a `ChangeSet`: base, head, co
 - **Placement** (`src/server/feedback.ts`): at submit, each comment's lines are carried to the PR head (added lines) or merge base (removed lines) with `lineMap` (`src/core/anchor.ts`) over a one-file diff, then checked against the PR's own diff, the only lines GitHub accepts. A comment that cannot be placed blocks the submit.
 - **Threads** from the review host are counted at the PR head and mapped the same way into any narrower view, such as one commit.
 - **Suggestions** (`src/core/suggestion.ts`): editing a file in place (`@pierre/diffs` edit mode, which needs both files whole: `loadDiffFiles` reads them through `/api/file`) gives the edited file; `suggestionFrom` turns it into the replaced lines, grown to cover every change, and the edit is rejected so the diff stays as it was. A suggestion is placed like a comment and kept only where its lines still read as written (`placeDraft`).
-- **Submit** sends one review: placed comments and suggestions (as ```` ```suggestion ```` blocks), the summary plus general comments as its body, and the verdict. Agent instructions stay local.
+- **Submit** sends one review: placed comments and suggestions (as ```` ```suggestion ```` blocks), general comments as its message, and the verdict. Agent instructions stay local.
 
 ## Test pairing
 

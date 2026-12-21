@@ -178,10 +178,10 @@ export async function createApp({ repo, plugins, arg, name, clientDir }: Options
       const r = c.get('review')
       const h = host(r)
       if (!h) return c.text('This change set has no pull request to review', 400)
-      const { verdict, body } = await c.req.json<{ verdict: Verdict; body: string }>()
+      const { verdict } = await c.req.json<{ verdict: Verdict }>()
       const current = await state.drafts(r.changeSet)
       try {
-        const urls = await submit(repo, r.changeSet, h, current, verdict, body)
+        const urls = await submit(repo, r.changeSet, h, current, verdict)
         await state.saveDrafts(r.changeSet, current.map((d) => (urls[d.id] ? { ...d, state: 'submitted', url: urls[d.id] } : d)))
         r.threads = undefined
         r.listeners.forEach((notify) => notify('threads'))

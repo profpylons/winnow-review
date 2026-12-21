@@ -148,17 +148,17 @@ export class Unplaced extends Error {
 }
 
 /**
- * Sends open comments as one review per pull request they land on; the summary, general comments and verdict go to
+ * Sends open comments as one review per pull request they land on; general comments, as its message, and the verdict go to
  * the pull request that was opened; suggestions go as GitHub suggestions. Agent instructions are never posted. Returns each submitted draft's review url.
  */
-export async function submit(repo: Repo, cs: ChangeSet, host: ReviewHost, drafts: Draft[], verdict: Verdict, summary: string) {
+export async function submit(repo: Repo, cs: ChangeSet, host: ReviewHost, drafts: Draft[], verdict: Verdict) {
   const open = drafts.filter((d) => d.kind !== 'agent' && d.state === 'open')
   const placed = await Promise.all(open.map(async (d) => ({ d, at: await placeDraft(repo, cs, d) })))
   const unplaced = placed.filter(({ d, at }) => d.anchor && !at).map(({ d }) => d.id)
   if (unplaced.length) throw new Unplaced(unplaced)
 
   const opened = cs.pullRequest!.number
-  const body = [summary, ...open.filter((d) => !d.anchor).map((d) => d.body)].filter(Boolean).join('\n\n')
+  const body = open.filter((d) => !d.anchor).map((d) => d.body.trim()).filter(Boolean).join('\n\n')
   const urls: Record<string, string> = {}
   for (const pr of pullRequests(cs)) {
     const comments: ReviewComment[] = placed.flatMap(({ d, at }) =>

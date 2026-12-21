@@ -46,9 +46,9 @@ describe('stacks', () => {
     })
     // Written in the whole-stack view: added lines count at the top head, removed lines at the stack's base.
     const drafts = [at('additions', 3, heads[2], 'one'), at('additions', 8, heads[2], 'seven'), at('deletions', 9, mainTip, 'nine')]
-    await app.request('/api/drafts', { method: 'PUT', body: JSON.stringify([...drafts, { id: 'g', kind: 'comment', body: 'Overall fine.', state: 'open' }]) })
+    await app.request('/api/drafts', { method: 'PUT', body: JSON.stringify([...drafts, { id: 'g', kind: 'comment', body: 'Nice\n\nOverall fine.', state: 'open' }]) })
 
-    expect((await app.request('/api/submit', { method: 'POST', body: JSON.stringify({ verdict: 'approve', body: 'Nice' }) })).status).toBe(200)
+    expect((await app.request('/api/submit', { method: 'POST', body: JSON.stringify({ verdict: 'approve' }) })).status).toBe(200)
     expect(review(dir, 1)).toMatchObject({ commit_id: heads[0], event: 'COMMENT', body: '', comments: [{ line: 3, side: 'RIGHT', body: 'about one' }] })
     expect(review(dir, 2)).toMatchObject({ commit_id: heads[1], event: 'APPROVE', body: 'Nice\n\nOverall fine.', comments: [{ line: 8, side: 'RIGHT', body: 'about seven' }] })
     expect(review(dir, 3)).toMatchObject({ commit_id: heads[2], event: 'COMMENT', comments: [{ line: 10, side: 'LEFT', body: 'about nine' }] })
