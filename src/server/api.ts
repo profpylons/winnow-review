@@ -2,7 +2,7 @@ import { join } from 'node:path'
 import { serveStatic } from '@hono/node-server/serve-static'
 import { Hono } from 'hono'
 import { streamSSE } from 'hono/streaming'
-import { WORKTREE, type ChangeSet } from '../core/changeset.js'
+import { revisionsOf, WORKTREE, type ChangeSet } from '../core/changeset.js'
 import type { Draft, Placement, Thread, Verdict } from '../core/feedback.js'
 import type { Marks } from '../core/marks.js'
 import { classify } from '../core/classify.js'
@@ -10,7 +10,7 @@ import { pairTests, type Pairing } from '../core/pairing.js'
 import { AddressError, argFor } from '../core/url.js'
 import type { Plugin } from '../plugin.js'
 import { sourceFor } from './config.js'
-import { place, pullRequests, submit, threadsIn, Unplaced } from './feedback.js'
+import { placeDraft, pullRequests, submit, suggestionsPatch, threadsIn, Unplaced } from './feedback.js'
 import type { Repo } from './git.js'
 import { repoState } from './state.js'
 
@@ -136,10 +136,11 @@ export async function createApp({ repo, plugins, arg, name, clientDir }: Options
     .get('/api/pairs', async (c) => c.json(await pairsOf(c.get('review'))))
     .get('/api/file', async (c) => {
       const r = c.get('review')
-      const { path } = c.req.query()
-      // Only files of the review's head: a path from the client never reaches git or the filesystem unchecked.
-      if (!path || !(await filesOf(r)).includes(path)) return c.text('Not a file of this review', 404)
-      return c.text((await repo.readMany(r.changeSet.head, [path])).get(path) ?? '')
+      const { path, rev = r.changeSet.head } = c.req.query()
+      // Only files of the review at its own revisions: a path or revision from the client never reaches git or the filesystem unchecked.
+      const files = rev === r.changeSet.head ? filesOf(r) : revisionsOf(r.changeSet).has(rev) ? repo.files(rev) : Promise.resolve([])
+      if (!path || !(await files).includes(path)) return c.text('Not a file of this review', 404)
+      return c.text((await repo.readMany(rev, [path])).get(path) ?? '')
     })
     .get('/api/marks', async (c) => c.json(await state.marks(c.get('review').changeSet)))
     .put('/api/marks', async (c) => (await state.saveMarks(c.get('review').changeSet, await c.req.json<Marks>()), c.body(null, 204)))
@@ -165,18 +166,22 @@ export async function createApp({ repo, plugins, arg, name, clientDir }: Options
     .get('/api/placements', async (c) => {
       const r = c.get('review')
       if (!host(r)) return c.json({})
-      const open = (await state.drafts(r.changeSet)).filter((d) => d.kind === 'comment' && d.state === 'open' && d.anchor)
-      const placed = await Promise.all(open.map(async (d) => [d.id, (await place(repo, r.changeSet, d.anchor!)) ?? null] as const))
+      const open = (await state.drafts(r.changeSet)).filter((d) => d.kind !== 'agent' && d.state === 'open' && d.anchor)
+      const placed = await Promise.all(open.map(async (d) => [d.id, (await placeDraft(repo, r.changeSet, d)) ?? null] as const))
       return c.json(Object.fromEntries(placed) as Record<string, Placement | null>)
+    })
+    .get('/api/suggestions.patch', async (c) => {
+      const r = c.get('review')
+      return c.json(await suggestionsPatch(repo, r.changeSet, await state.drafts(r.changeSet)))
     })
     .post('/api/submit', async (c) => {
       const r = c.get('review')
       const h = host(r)
       if (!h) return c.text('This change set has no pull request to review', 400)
-      const { verdict, body } = await c.req.json<{ verdict: Verdict; body: string }>()
+      const { verdict } = await c.req.json<{ verdict: Verdict }>()
       const current = await state.drafts(r.changeSet)
       try {
-        const urls = await submit(repo, r.changeSet, h, current, verdict, body)
+        const urls = await submit(repo, r.changeSet, h, current, verdict)
         await state.saveDrafts(r.changeSet, current.map((d) => (urls[d.id] ? { ...d, state: 'submitted', url: urls[d.id] } : d)))
         r.threads = undefined
         r.listeners.forEach((notify) => notify('threads'))

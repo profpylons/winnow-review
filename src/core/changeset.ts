@@ -19,6 +19,9 @@ export interface ChangeSet {
   stack?: StackPR[] // bottom first, when the pull request is one of a stack
 }
 
+/** The revisions a review's views and drafts may name: its base, head and commits. */
+export const revisionsOf = (cs: ChangeSet) => new Set([cs.base, cs.head, ...cs.commits.map((c) => c.sha)])
+
 export interface PullRequestRef {
   host: string // the ReviewHost that serves it
   repo: string

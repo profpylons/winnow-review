@@ -40,7 +40,8 @@ A diff source turns the command-line argument into a `ChangeSet`: base, head, co
 - A draft's **anchor** records the path, side, line range and the revision its lines count in: the viewed item's head for added lines, its base for removed ones. A draft shows only in views of that revision.
 - **Placement** (`src/server/feedback.ts`): at submit, each comment's lines are carried to the PR head (added lines) or merge base (removed lines) with `lineMap` (`src/core/anchor.ts`) over a one-file diff, then checked against the PR's own diff, the only lines GitHub accepts. A comment that cannot be placed blocks the submit.
 - **Threads** from the review host are counted at the PR head and mapped the same way into any narrower view, such as one commit.
-- **Submit** sends one review: placed comments, the summary plus general comments as its body, and the verdict. Agent instructions stay local.
+- **Suggestions** (`src/core/suggestion.ts`): editing a file in place (`@pierre/diffs` edit mode, which needs both files whole: `loadDiffFiles` reads them through `/api/file`) gives the edited file; `suggestionFrom` turns it into the replaced lines, grown to cover every change, and the edit is rejected so the diff stays as it was. A suggestion is placed like a comment and kept only where its lines still read as written (`placeDraft`).
+- **Submit** sends one review: placed comments and suggestions (as ```` ```suggestion ```` blocks), general comments as its message, and the verdict. Agent instructions stay local.
 
 ## Test pairing
 
@@ -78,9 +79,10 @@ One value in the shell, `current` (the address's `f=`), says which file the revi
 | `GET`/`PUT /api/marks` | the repository's review marks, with the head this change set was last saved against (`.git/winnow/state/marks.json`); a save merges |
 | `GET`/`PUT /api/drafts` | the drafts this change set shows (`.git/winnow/state/drafts.json`, see `src/server/state.ts`); a save replaces only those |
 | `GET /api/pairs` | test ↔ source pairs at head, with the changed sources and tests |
-| `GET /api/file?path` | a file at the review's head; only files of the review |
+| `GET /api/file?path&rev` | a file at the review's head, or at `rev` if it is one of the review's revisions (base, head, commits); only files of the review |
+| `GET /api/suggestions.patch` | open suggestions as a patch for `git apply` at the head, and the ids of those whose lines changed |
 | `GET /api/events` | server-sent events after a reload: `change` when the change set moved (a push, an edit to the working tree), `threads` when only comments may have |
 | `GET /api/threads?base&head` | host threads mapped into base..head |
 | `GET /api/conversation` | PR description, conversation, verdicts and outdated threads |
-| `GET /api/placements` | where each open comment lands at the PR head, or `null` |
+| `GET /api/placements` | where each open comment or suggestion lands at the PR head, or `null` |
 | `POST /api/submit` | `{ verdict, body }`; 409 `{ unplaced }` when a comment cannot be placed |

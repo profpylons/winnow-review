@@ -3,23 +3,28 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Anchor, Draft, DraftKind, Post, Thread } from '../../core/feedback'
 
-export const KIND_LABEL: Record<DraftKind, string> = { comment: 'Comment', agent: 'Agent instruction' }
+export const KIND_LABEL: Record<DraftKind, string> = { comment: 'Comment', agent: 'Agent instruction', suggestion: 'Suggestion' }
 
 export const lines = (a: Anchor) => (a.end > a.start ? `lines ${a.start}–${a.end}` : `line ${a.start}`)
 
 interface FormProps {
   anchor?: Anchor
   draft?: Draft
+  notice?: string
   onCancel(): void
+  onKind?(kind: DraftKind): void
   onSave(kind: DraftKind, body: string): void
 }
 
-export function DraftForm({ anchor, draft, onCancel, onSave }: FormProps) {
+export function DraftForm({ anchor, draft, notice, onCancel, onKind, onSave }: FormProps) {
   const [kind, setKind] = useState<DraftKind>(draft?.kind ?? 'comment')
   const [body, setBody] = useState(draft?.body ?? '')
   const textarea = useRef<HTMLTextAreaElement>(null)
   useEffect(() => textarea.current?.focus({ preventScroll: true }), [])
-  const save = () => body.trim() && onSave(kind, body.trim())
+  // A suggestion's note is optional: the edit is the content.
+  const ready = kind === 'suggestion' || !!body.trim()
+  const save = () => ready && onSave(kind, body.trim())
+  const kinds: DraftKind[] = anchor?.side === 'additions' ? ['comment', 'agent', 'suggestion'] : ['comment', 'agent']
 
   return (
     <form
@@ -30,9 +35,9 @@ export function DraftForm({ anchor, draft, onCancel, onSave }: FormProps) {
       }}
     >
       <div className="card-head segmented-row" role="group" aria-label="Kind of feedback">
-        {(['comment', 'agent'] as const).map((k) => (
-          <button key={k} type="button" aria-pressed={kind === k} onClick={() => setKind(k)}>
-            {KIND_LABEL[k]}
+        {kinds.map((option) => (
+          <button key={option} type="button" aria-pressed={kind === option} onClick={() => (setKind(option), onKind?.(option))}>
+            {KIND_LABEL[option]}
           </button>
         ))}
         {anchor && <span className="muted push">{lines(anchor)}</span>}
@@ -43,7 +48,7 @@ export function DraftForm({ anchor, draft, onCancel, onSave }: FormProps) {
           ref={textarea}
           rows={3}
           value={body}
-          placeholder={kind === 'agent' ? 'What should an agent change here?' : 'Leave a comment'}
+          placeholder={kind === 'agent' ? 'What should an AI agent change here? Not posted: copy it to your AI session from Conversation.' : kind === 'suggestion' ? 'Edit the code above; a note is optional' : 'Leave a comment'}
           onChange={(e) => setBody(e.currentTarget.value)}
           onKeyDown={(e) => {
             if (e.key === 'Escape') onCancel()
@@ -51,15 +56,33 @@ export function DraftForm({ anchor, draft, onCancel, onSave }: FormProps) {
           }}
         />
       </label>
+      {notice && <p className="notice">{notice}</p>}
       <div className="actions">
         <button type="button" onClick={onCancel}>
           Cancel
         </button>
-        <button type="submit" className="primary" disabled={!body.trim()}>
+        <button type="submit" className="primary" disabled={!ready}>
           {draft ? 'Save' : 'Add to batch'}
         </button>
       </div>
     </form>
+  )
+}
+
+export function SuggestionDiff({ draft }: { draft: Draft }) {
+  return (
+    <pre className="suggestion" aria-label="Suggested change">
+      {draft.original?.map((line, index) => (
+        <div key={`-${index}`} className="del">
+          {line || ' '}
+        </div>
+      ))}
+      {draft.replacement?.map((line, index) => (
+        <div key={`+${index}`} className="add">
+          {line || ' '}
+        </div>
+      ))}
+    </pre>
   )
 }
 
@@ -76,7 +99,8 @@ export function DraftCard({ draft, onEdit, onDelete }: { draft: Draft; onEdit():
           Delete
         </button>
       </div>
-      <p className="card-body">{draft.body}</p>
+      {draft.body && <p className="card-body">{draft.body}</p>}
+      {draft.kind === 'suggestion' && <SuggestionDiff draft={draft} />}
     </div>
   )
 }

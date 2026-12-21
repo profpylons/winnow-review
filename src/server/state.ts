@@ -1,6 +1,6 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
-import { WORKTREE, type ChangeSet } from '../core/changeset.js'
+import { revisionsOf, WORKTREE, type ChangeSet } from '../core/changeset.js'
 import type { Draft } from '../core/feedback.js'
 import type { Marks } from '../core/marks.js'
 import { pullRequests } from './feedback.js'
@@ -21,7 +21,7 @@ function merge(into: Marks, from: Marks): Marks {
 /** Drafts show in each review holding the commit they are anchored to; general feedback in reviews of its pull request; the rest where written. */
 function shows(d: Draft, cs: ChangeSet) {
   const rev = d.anchor?.rev
-  if (rev && rev !== WORKTREE) return rev === cs.base || rev === cs.head || cs.commits.some((c) => c.sha === rev)
+  if (rev && rev !== WORKTREE) return revisionsOf(cs).has(rev)
   if (d.pr !== undefined) return pullRequests(cs).some((p) => p.number === d.pr)
   return d.review === cs.key
 }

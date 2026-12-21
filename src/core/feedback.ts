@@ -8,13 +8,15 @@ export interface Anchor {
   rev: string // the revision whose file the line numbers count in: an item's head for additions, its base for deletions
 }
 
-export type DraftKind = 'comment' | 'agent'
+export type DraftKind = 'comment' | 'agent' | 'suggestion'
 
 export interface Draft {
   id: string
   kind: DraftKind
   anchor?: Anchor // absent: general feedback
   lineText?: string // the anchored line as written, for agent export and drift checks
+  original?: string[] // suggestion: the lines it replaces, as written
+  replacement?: string[] // suggestion: what replaces them
   body: string
   state: 'open' | 'submitted'
   url?: string
