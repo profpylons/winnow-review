@@ -11,7 +11,7 @@ import { hop } from '../parts/motion'
 import { Splitter } from '../parts/Splitter'
 import { Toasts, useToasts } from '../parts/Toasts'
 import { Truncate } from '../parts/Truncate'
-import { FeedbackPanel } from '../feedback/Panel'
+import { FeedbackPanel, type PanelTab } from '../feedback/Panel'
 import { useChangeSet, useDrafts, useFilesFor, useMarks, usePairs, useStoredState, useThreads, useUrlState, type ReviewFile, type Scope } from '../session'
 import { strategiesFor } from '../strategies'
 import type { Feedback, Meta } from '../viewers/Diff'
@@ -48,7 +48,7 @@ export function App() {
   const [diffStyle, setDiffStyle] = useStoredState<'unified' | 'split'>('diffStyle', 'unified')
   const viewer = useRef<CodeViewHandle<Meta, undefined>>(null)
   const [drafts, setDrafts, reloadDrafts] = useDrafts(changeSet?.key)
-  const [panel, setPanel] = useState(false)
+  const [panel, setPanel] = useState<PanelTab>()
   const [detailsHidden, setDetailsHidden] = useState(false)
   const [openDetails, setOpenDetails] = useState<Set<string>>(new Set())
 
@@ -235,9 +235,9 @@ export function App() {
           drafts={openDrafts}
           posted={drafts.filter((d) => d.state === 'submitted').length}
           pullRequest={changeSet.canSubmit}
-          onOpenFeedback={() => setPanel(true)}
+          onOpenFeedback={() => setPanel('review')}
         />
-        <button type="button" className={openDrafts && !panel ? 'primary' : undefined} aria-pressed={panel} onClick={() => setPanel(!panel)}>
+        <button type="button" className={openDrafts && !panel ? 'primary' : undefined} aria-pressed={!!panel} onClick={() => setPanel(panel ? undefined : openDrafts ? 'review' : 'comments')}>
           Conversation{openDrafts ? ` · ${openDrafts}` : ''}
         </button>
       </header>
@@ -307,10 +307,12 @@ export function App() {
       {panel && (
         <FeedbackPanel
           changeSet={changeSet}
+          tab={panel}
+          onTab={setPanel}
           drafts={drafts}
           onDrafts={setDrafts}
           onSubmitted={reloadDrafts}
-          onClose={() => setPanel(false)}
+          onClose={() => setPanel(undefined)}
         />
       )}
     </div>

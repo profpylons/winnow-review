@@ -127,9 +127,12 @@ button:disabled { opacity: 0.5; cursor: default; }
 .post-body pre code { padding: 0; background: none; }
 
 .feedback-panel { position: fixed; z-index: 20; top: 64px; right: 16px; bottom: 16px; width: 480px; display: flex; flex-direction: column; background: var(--bg); border: 1px solid var(--border); border-radius: 12px; box-shadow: 0 12px 32px rgb(0 0 0 / 0.25); overflow: hidden; }
-.panel-tabs { display: flex; gap: 4px; padding: 8px; border-bottom: 1px solid var(--border); }
+.panel-tabs { display: flex; align-items: center; padding: 0 8px; border-bottom: 1px solid var(--border); }
+.panel-tabs [role='tablist'] { display: flex; gap: 4px; }
 .panel-tabs button { border: 0; }
-.panel-tabs button[aria-pressed='true'] { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+.panel-tabs [role='tab'] { margin-bottom: -1px; padding: 10px 8px 8px; border-bottom: 2px solid transparent; border-radius: 0; color: var(--muted); font-weight: 600; }
+.panel-tabs [role='tab']:hover { background: none; color: var(--text); }
+.panel-tabs [role='tab'][aria-selected='true'] { border-bottom-color: var(--accent); color: var(--text); }
 .panel-body { flex: 1; overflow: auto; padding: 12px; display: flex; flex-direction: column; gap: 10px; }
 .panel-body .card { margin: 0; }
 .batch-item { display: flex; flex-direction: column; gap: 4px; padding-top: 8px; }

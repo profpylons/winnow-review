@@ -62,7 +62,7 @@ export function DraftForm({ anchor, draft, notice, onCancel, onKind, onSave }: F
           Cancel
         </button>
         <button type="submit" className="primary" disabled={!ready}>
-          {draft ? 'Save' : 'Add to batch'}
+          {draft ? 'Save' : 'Add to review'}
         </button>
       </div>
     </form>
