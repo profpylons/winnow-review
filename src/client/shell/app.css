@@ -194,3 +194,28 @@ button.tile:hover { background: var(--hover); }
 .column { flex: none; display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--border); }
 .column-head { flex: none; display: flex; flex-direction: column; gap: 2px; padding: 6px 12px; border-bottom: 1px solid var(--border); background: var(--surface); min-width: 0; }
 .column-body { flex: 1; min-height: 0; }
+
+.callgraphs { flex: 1; overflow: auto; padding: 8px 16px 24px; }
+.callgraphs > p { margin: 4px 0 12px; font-size: 12px; max-width: 90ch; }
+.sankey { margin-bottom: 24px; }
+.sankey h3 { margin: 0 0 4px; font-size: 13px; font-weight: 600; }
+.sankey .warn { color: light-dark(#9a6700, #d29922); }
+.sankey-scroll { overflow-x: auto; }
+.sankey-canvas { position: relative; }
+.sankey svg { position: absolute; inset: 0; overflow: visible; }
+.sankey .flow { fill: none; stroke: var(--muted); opacity: 0.25; transition: opacity 0.15s; }
+.sankey .flow.up { stroke: var(--accent); }
+.sankey .flow.down { opacity: 0.5; }
+.sankey .flow.library { stroke: light-dark(#8250df, #a371f7); }
+.sankey .flow.lit { opacity: 0.6; }
+.sankey .flow.dim { opacity: 0.06; }
+.sankey .bar { fill: var(--muted); }
+.sankey .bar.test { fill: var(--accent); }
+.sankey .bar.changed { fill: light-dark(#bf8700, #d29922); }
+.sankey .bar.library { fill: light-dark(#8250df, #a371f7); }
+.sankey-label { position: absolute; display: flex; font-size: 12px; font-weight: 600; white-space: nowrap; }
+.sankey-label.step, .sankey-label.callee, .sankey-label .muted { font-weight: 400; }
+.sankey-label.library { color: light-dark(#8250df, #a371f7); }
+.sankey details { margin-top: 4px; font-size: 12px; }
+.sankey-paths { margin: 4px 0; padding-left: 18px; }
+@media (prefers-reduced-motion: reduce) { .sankey .flow { transition: none; } }

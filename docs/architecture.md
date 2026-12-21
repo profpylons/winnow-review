@@ -48,6 +48,7 @@ A diff source turns the command-line argument into a `ChangeSet`: base, head, co
 - `Language` plugins (`src/core/pairing.ts`; built in: `src/plugins/typescript.ts`, `python.ts`) say which files are tests or test support, which sources a test is named after, and what a file imports. `pairTests` pairs every test in the repository at head with the sources it is named after or imports; imports of support files (helpers in a test folder, `conftest.py`) count as the importing test's own.
 - The server reads all test and support files through one `git cat-file --batch` and caches the result per review (`/api/pairs`). Changed sources exclude tooling such as `*.config.ts`.
 - A pairing navigator's `narrow` returns a **focus**: the selected file and its partners. The paired viewer shows it as columns; the header, change map and timeline progress count the focused files in the change.
+- **Call graphs** (prototype, Python; `src/server/callgraph.ts`): one pyright language server per revision (`src/server/lsp.ts`), started on the first request, on the working tree in place or on the revision exported to a temporary folder. It waits for pyright to report its scan, since references search only the files found so far. For each function a changed line falls in, it follows references up, breadth first, to test functions (any use, so a method handed to a task group counts; a constructor is used through its class; an override is also reached through the base method it overrides, an edge marked `override`), and calls down two levels to the libraries they end in (the standard library left out). `.venv`'s site-packages are passed as search paths, read but never run. Measured on exo: every test link coverage saw run was found, at about 82% precision (branches not taken).
 
 ## Stacks
 
@@ -78,6 +79,7 @@ One value in the shell, `current` (the address's `f=`), says which file the revi
 | `GET /api/diff?base&head` | unified diff; both must be full commit shas or `WORKTREE` |
 | `GET`/`PUT /api/marks` | the repository's review marks, with the head this change set was last saved against (`.git/winnow/state/marks.json`); a save merges |
 | `GET`/`PUT /api/drafts` | the drafts this change set shows (`.git/winnow/state/drafts.json`, see `src/server/state.ts`); a save replaces only those |
+| `GET /api/callgraph?path` | call graphs for the changed functions of a changed Python file (`src/core/callgraph.ts`) |
 | `GET /api/pairs` | test ↔ source pairs at head, with the changed sources and tests |
 | `GET /api/file?path&rev` | a file at the review's head, or at `rev` if it is one of the review's revisions (base, head, commits); only files of the review |
 | `GET /api/suggestions.patch` | open suggestions as a patch for `git apply` at the head, and the ids of those whose lines changed |

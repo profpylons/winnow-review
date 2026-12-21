@@ -6,6 +6,7 @@ import { reducedMotion } from '../parts/motion'
 import { Splitter } from '../parts/Splitter'
 import { Truncate } from '../parts/Truncate'
 import { get, useStoredState } from '../session'
+import { CallGraphs } from './CallGraph'
 import { DiffViewer, type ViewerProps } from './Diff'
 
 /** The focused file and its partners in columns of their own, overflowing to the right. */
@@ -13,6 +14,7 @@ export function PairedViewer(props: ViewerProps) {
   const { files, focus } = props
   const [widths, setWidths] = useStoredState<Record<number, number>>('columnWidths', {})
   const [existing, setExisting] = useStoredState('showExisting', true)
+  const [shape, setShape] = useStoredState<'files' | 'graph'>('pairedShape', 'files')
   const scroller = useRef<HTMLDivElement>(null)
   const [view, setView] = useState<View>({ left: false, right: false, shown: [] })
 
@@ -47,6 +49,8 @@ export function PairedViewer(props: ViewerProps) {
   }, [key])
 
   if (!focus?.selected) return <p className="status">Pick a file in the navigator panel.</p>
+  // Prototype: call graphs come from pyright, so Python sources only.
+  const graph = shape === 'graph' && focus.role === 'source' && focus.selected.endsWith('.py')
   const reveal = (path: string) =>
     [...(scroller.current?.querySelectorAll('.column') ?? [])]
       .find((c) => c.getAttribute('aria-label') === path)
@@ -58,10 +62,22 @@ export function PairedViewer(props: ViewerProps) {
         <span className="muted">
           {partners.length ? `${partners.length} paired ${other}${partners.length === 1 ? '' : 's'}` : `No ${other}s pair with this file`}
         </span>
-        <label>
-          <input type="checkbox" checked={existing} onChange={(e) => setExisting(e.currentTarget.checked)} /> Existing {other}s
-        </label>
-        {columns.length > 1 && (
+        {focus.role === 'source' && focus.selected.endsWith('.py') && (
+          <span className="segmented">
+            <button type="button" aria-pressed={!graph} onClick={() => setShape('files')}>
+              Files
+            </button>
+            <button type="button" aria-pressed={graph} onClick={() => setShape('graph')}>
+              Call graph
+            </button>
+          </span>
+        )}
+        {!graph && (
+          <label>
+            <input type="checkbox" checked={existing} onChange={(e) => setExisting(e.currentTarget.checked)} /> Existing {other}s
+          </label>
+        )}
+        {!graph && columns.length > 1 && (
           <nav className="column-tabs" aria-label="Columns">
             {columns.map((col, i) => (
               <button key={col.path} className={view.shown.includes(col.path) ? 'in-view' : ''} title={col.path} onClick={() => reveal(col.path)}>
@@ -71,29 +87,33 @@ export function PairedViewer(props: ViewerProps) {
           </nav>
         )}
       </div>
-      <div className="columns-frame" data-left={view.left || undefined} data-right={view.right || undefined}>
-        <div className="columns" ref={scroller}>
-          {columns.map((col, i) => {
-            const width = widths[i] ?? 600
-            const changed = byPath.get(col.path)
-            return (
-              <Fragment key={col.path}>
-                {/* The last column takes any spare width, so columns that fit leave no gap. */}
-                <section className="column" style={i === columns.length - 1 ? { flex: `1 0 ${width}px` } : { width }} aria-label={col.path}>
-                  <div className="column-head">
-                    <span className="tag">{col.tag}</span>
-                    <Truncate text={col.path} className="code" />
-                  </div>
-                  <div className="column-body">
-                    {changed ? <DiffViewer {...props} files={[changed]} details={[]} onCurrent={undefined} ref={i === 0 ? props.ref : null} /> : <ExistingFile path={col.path} />}
-                  </div>
-                </section>
-                <Splitter label={`Resize ${col.path}`} value={width} min={320} max={1600} onChange={(w) => setWidths({ ...widths, [i]: w })} />
-              </Fragment>
-            )
-          })}
+      {graph ? (
+        <CallGraphs path={focus.selected} />
+      ) : (
+        <div className="columns-frame" data-left={view.left || undefined} data-right={view.right || undefined}>
+          <div className="columns" ref={scroller}>
+            {columns.map((col, i) => {
+              const width = widths[i] ?? 600
+              const changed = byPath.get(col.path)
+              return (
+                <Fragment key={col.path}>
+                  {/* The last column takes any spare width, so columns that fit leave no gap. */}
+                  <section className="column" style={i === columns.length - 1 ? { flex: `1 0 ${width}px` } : { width }} aria-label={col.path}>
+                    <div className="column-head">
+                      <span className="tag">{col.tag}</span>
+                      <Truncate text={col.path} className="code" />
+                    </div>
+                    <div className="column-body">
+                      {changed ? <DiffViewer {...props} files={[changed]} details={[]} onCurrent={undefined} ref={i === 0 ? props.ref : null} /> : <ExistingFile path={col.path} />}
+                    </div>
+                  </section>
+                  <Splitter label={`Resize ${col.path}`} value={width} min={320} max={1600} onChange={(w) => setWidths({ ...widths, [i]: w })} />
+                </Fragment>
+              )
+            })}
+          </div>
         </div>
-      </div>
+      )}
     </div>
   )
 }
