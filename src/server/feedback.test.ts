@@ -120,3 +120,15 @@ describe('threads', () => {
     await events.cancel()
   })
 })
+
+describe('draft previews', () => {
+  it('renders drafts through GitHub on a pull request, and keeps the notes of a local review on this machine', async () => {
+    const { dir, reviewer } = pullRequest({ 'a.ts': ten }, [{ 'a.ts': changed }])
+    const server = await app(reviewer)
+    const render = async (query = '') => (await server.request(`/api/render${query}`, post({ text: 'Nice :+1:' }))).json()
+    expect(await render(`?review=${encodeURIComponent('/')}`)).toEqual({})
+    expect(existsSync(join(dir, 'markdown.json'))).toBe(false)
+    expect(await render()).toEqual({ html: '<p>rendered</p>\n' })
+    expect(JSON.parse(readFileSync(join(dir, 'markdown.json'), 'utf8'))).toEqual({ text: 'Nice :+1:', mode: 'gfm', context: 'acme/shop' })
+  })
+})

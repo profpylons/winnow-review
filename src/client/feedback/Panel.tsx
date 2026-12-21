@@ -2,10 +2,15 @@ import { useEffect, useState } from 'react'
 import { agentPrompt } from '../../core/agent'
 import type { Draft, Placement, Post, Thread, Verdict } from '../../core/feedback'
 import { api, get, type Loaded } from '../session'
-import { KIND_LABEL, lines, PostView, SuggestionDiff } from './Cards'
+import { EmojiTextarea } from '../parts/EmojiTextarea'
+import { DraftBody, KIND_LABEL, lines, PostView, SuggestionDiff } from './Cards'
+
+export type PanelTab = 'comments' | 'review'
 
 interface Props {
   changeSet: Loaded
+  tab: PanelTab
+  onTab(tab: PanelTab): void
   drafts: Draft[]
   onDrafts(next: Draft[]): void
   onSubmitted(): void
@@ -18,9 +23,9 @@ const VERDICTS: [Verdict, string][] = [
   ['request-changes', 'Request changes'],
 ]
 
-export function FeedbackPanel({ changeSet, drafts, onDrafts, onSubmitted, onClose }: Props) {
+export function FeedbackPanel({ changeSet, tab: chosen, onTab, drafts, onDrafts, onSubmitted, onClose }: Props) {
   const pr = changeSet.canSubmit
-  const [tab, setTab] = useState<'conversation' | 'batch'>('batch')
+  const tab = pr ? chosen : 'review'
   const [conversation, setConversation] = useState<{ posts: Post[]; outdated: Thread[] }>()
   const [placements, setPlacements] = useState<Record<string, Placement | null>>({})
   const [general, setGeneral] = useState('')
@@ -47,7 +52,7 @@ export function FeedbackPanel({ changeSet, drafts, onDrafts, onSubmitted, onClos
     if (pr) get<Record<string, Placement | null>>('/api/placements').then(setPlacements)
   }, [pr, draftKey])
   useEffect(() => {
-    if (pr && tab === 'conversation' && !conversation) get<{ posts: Post[]; outdated: Thread[] }>('/api/conversation').then(setConversation)
+    if (tab === 'comments' && !conversation) get<{ posts: Post[]; outdated: Thread[] }>('/api/conversation').then(setConversation)
   }, [pr, tab, conversation])
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
@@ -94,21 +99,23 @@ export function FeedbackPanel({ changeSet, drafts, onDrafts, onSubmitted, onClos
   return (
     <aside className="feedback-panel" aria-label="Conversation">
       <div className="panel-tabs">
-        {pr && (
-          <button type="button" aria-pressed={tab === 'conversation'} onClick={() => setTab('conversation')}>
-            Conversation
+        <div role="tablist">
+          {pr && (
+            <button type="button" role="tab" aria-selected={tab === 'comments'} onClick={() => onTab('comments')}>
+              PR comments
+            </button>
+          )}
+          <button type="button" role="tab" aria-selected={tab === 'review'} onClick={() => onTab('review')}>
+            {pr ? 'Your review' : 'Notes'} · {open.length}
           </button>
-        )}
-        <button type="button" aria-pressed={tab === 'batch'} onClick={() => setTab('batch')}>
-          {pr ? 'Batch' : 'Notes'} · {open.length}
-        </button>
+        </div>
         <button type="button" className="icon push" aria-label="Close conversation panel" onClick={onClose}>
           ✕
         </button>
       </div>
 
-      <div className="panel-body">
-        {tab === 'conversation' &&
+      <div className="panel-body" role="tabpanel">
+        {tab === 'comments' &&
           (conversation ? (
             <>
               {conversation.posts.map((p) => (
@@ -126,10 +133,10 @@ export function FeedbackPanel({ changeSet, drafts, onDrafts, onSubmitted, onClos
               ))}
             </>
           ) : (
-            <p className="muted">Loading conversation…</p>
+            <p className="muted">Loading comments…</p>
           ))}
 
-        {tab === 'batch' && (
+        {tab === 'review' && (
           <>
             {listed.length === 0 && <p className="muted">Nothing yet. Use the + beside a line number to add feedback.</p>}
             {listed.map((d) => {
@@ -149,7 +156,7 @@ export function FeedbackPanel({ changeSet, drafts, onDrafts, onSubmitted, onClos
                       {at && !stacked && (at.start !== d.anchor.start || at.end !== d.anchor.end) && ` → line ${at.end} at PR head`}
                     </span>
                   )}
-                  {d.body && <p className="card-body">{d.body}</p>}
+                  <DraftBody draft={d} />
                   {d.kind === 'suggestion' && <SuggestionDiff draft={d} />}
                   <div className="actions">
                     {flagged && d.kind === 'comment' && (
@@ -190,7 +197,7 @@ export function FeedbackPanel({ changeSet, drafts, onDrafts, onSubmitted, onClos
           <>
             <label className="stack">
               <span>Review message</span>
-              <textarea rows={3} value={message} placeholder="Sent with your verdict, at the top of your review" onChange={(e) => setMessage(e.currentTarget.value)} />
+              <EmojiTextarea rows={3} value={message} placeholder="Sent with your verdict, at the top of your review" onValue={setMessage} />
             </label>
             <fieldset className="verdict">
               <legend className="visually-hidden">Verdict</legend>

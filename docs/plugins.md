@@ -77,6 +77,8 @@ export const forge = () => ({
         // comments: { path, side, start, end, body }, already placed on the PR's own diff
         return { url: 'https://forge.example/review/1' }
       },
+      render: async (text, pr, repo) => '<p>…</p>',          // optional: drafts preview as sanitised HTML, as the host will show them
+      emoji: async (repo) => ({ '+1': 'https://forge.example/1f44d.png' }), // optional: shortcode → image, offered after a colon
     },
   ],
 })

@@ -182,6 +182,16 @@ describe('api', () => {
     expect((await (await server.request('/api/marks')).json()).marks).toEqual({ 'a.ts': { abc: false }, 'b.ts': { def: true } })
   })
 
+  it('keeps the drafts of two reviews saved at the same moment', async () => {
+    const server = await app(repoWithBranch())
+    const other = `?review=${encodeURIComponent('/acme/shop/compare/main..feature')}`
+    await server.request(`/api/drafts${other}`)
+    const save = (id: string, query = '') => server.request(`/api/drafts${query}`, { method: 'PUT', body: JSON.stringify([{ id, kind: 'agent', body: id, state: 'open' }]) })
+    await Promise.all([save('x'), save('y', other)])
+    const ids = async (query = '') => (await (await server.request(`/api/drafts${query}`)).json()).map((d: { id: string }) => d.id)
+    expect([await ids(), await ids(other)]).toEqual([['x'], ['y']])
+  })
+
   it('serves a file of the review at its base too, but not at revisions outside the review', async () => {
     const root = repoWithBranch()
     const server = await app(root)

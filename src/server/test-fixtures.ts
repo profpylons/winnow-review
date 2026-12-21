@@ -43,7 +43,8 @@ function origin() {
 
 /**
  * A fake `gh` on PATH for acme/shop. It answers `pr view N` from dir/pr-N.json and the open pull request list from
- * dir/open.json, serves dir/comments-N.json as review comments, and saves a review posted to PR N in dir/review-N.json.
+ * dir/open.json, serves dir/comments-N.json as review comments, and saves a review posted to PR N in dir/review-N.json and a
+ * markdown render request in dir/markdown.json.
  */
 function fakeGh(dir: string) {
   const bin = join(dir, 'bin')
@@ -56,6 +57,7 @@ case "$*" in
   "pr view"*) cat "$D/pr-$3.json" ;;
   "repo view"*) echo '{"nameWithOwner":"acme/shop"}' ;;
   *"--method POST"*) n=$(echo "$*" | sed -E 's#.*/pulls/([0-9]+)/reviews.*#\\1#'); cat > "$D/review-$n.json"; echo "{\\"html_url\\":\\"https://github.example/pull/$n/review\\"}" ;;
+  "api markdown"*) cat > "$D/markdown.json"; echo '<p>rendered</p>' ;;
   *"pulls?state=open"*) cat "$D/open.json" 2>/dev/null || echo '[[]]' ;;
   *"/comments") n=$(echo "$*" | sed -E 's#.*/pulls/([0-9]+)/comments#\\1#'); cat "$D/comments-$n.json" 2>/dev/null || echo '[[]]' ;;
   *) echo '[[]]' ;;

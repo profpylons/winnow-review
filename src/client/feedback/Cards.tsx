@@ -1,7 +1,9 @@
 // DraftForm is adapted from pierrecomputer/pierre apps/diffshub DraftAnnotation.tsx (Apache-2.0, see NOTICE).
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { Anchor, Draft, DraftKind, Post, Thread } from '../../core/feedback'
+import { EmojiTextarea } from '../parts/EmojiTextarea'
+import { render } from '../session'
 
 export const KIND_LABEL: Record<DraftKind, string> = { comment: 'Comment', agent: 'Agent instruction', suggestion: 'Suggestion' }
 
@@ -19,8 +21,6 @@ interface FormProps {
 export function DraftForm({ anchor, draft, notice, onCancel, onKind, onSave }: FormProps) {
   const [kind, setKind] = useState<DraftKind>(draft?.kind ?? 'comment')
   const [body, setBody] = useState(draft?.body ?? '')
-  const textarea = useRef<HTMLTextAreaElement>(null)
-  useEffect(() => textarea.current?.focus({ preventScroll: true }), [])
   // A suggestion's note is optional: the edit is the content.
   const ready = kind === 'suggestion' || !!body.trim()
   const save = () => ready && onSave(kind, body.trim())
@@ -44,12 +44,12 @@ export function DraftForm({ anchor, draft, notice, onCancel, onKind, onSave }: F
       </div>
       <label>
         <span className="visually-hidden">{KIND_LABEL[kind]}</span>
-        <textarea
-          ref={textarea}
+        <EmojiTextarea
+          autoFocus
           rows={3}
           value={body}
           placeholder={kind === 'agent' ? 'What should an AI agent change here? Not posted: copy it to your AI session from Conversation.' : kind === 'suggestion' ? 'Edit the code above; a note is optional' : 'Leave a comment'}
-          onChange={(e) => setBody(e.currentTarget.value)}
+          onValue={setBody}
           onKeyDown={(e) => {
             if (e.key === 'Escape') onCancel()
             if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) save()
@@ -62,7 +62,7 @@ export function DraftForm({ anchor, draft, notice, onCancel, onKind, onSave }: F
           Cancel
         </button>
         <button type="submit" className="primary" disabled={!ready}>
-          {draft ? 'Save' : 'Add to batch'}
+          {draft ? 'Save' : 'Add to review'}
         </button>
       </div>
     </form>
@@ -99,10 +99,24 @@ export function DraftCard({ draft, onEdit, onDelete }: { draft: Draft; onEdit():
           Delete
         </button>
       </div>
-      {draft.body && <p className="card-body">{draft.body}</p>}
+      <DraftBody draft={draft} />
       {draft.kind === 'suggestion' && <SuggestionDiff draft={draft} />}
     </div>
   )
+}
+
+/** A draft's text, as GitHub will show it once posted. Agent instructions are never posted, so never sent to render. */
+export function DraftBody({ draft }: { draft: Draft }) {
+  const [rendered, setRendered] = useState<{ text: string; html: string }>()
+  useEffect(() => {
+    if (draft.kind === 'agent' || !draft.body) return
+    let current = true
+    void render(draft.body).then((html) => current && html && setRendered({ text: draft.body, html }))
+    return () => void (current = false)
+  }, [draft.kind, draft.body])
+  if (!draft.body) return null
+  if (rendered?.text === draft.body) return <div className="card-body post-body" dangerouslySetInnerHTML={{ __html: rendered.html }} />
+  return <p className="card-body">{draft.body}</p>
 }
 
 export function PostView({ post, showPr }: { post: Post; showPr?: boolean }) {

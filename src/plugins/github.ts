@@ -161,6 +161,8 @@ const host: ReviewHost = {
     const res = JSON.parse(await run(repo, ['api', '--method', 'POST', `repos/${pr.repo}/pulls/${pr.number}/reviews`, '--input', '-'], JSON.stringify(review)))
     return { url: res.html_url }
   },
+  render: (text, pr, repo) => run(repo, ['api', 'markdown', '--input', '-'], JSON.stringify({ text, mode: 'gfm', context: pr.repo })),
+  emoji: (repo) => gh(repo, 'api', 'emojis'),
 }
 
 /** owner/repo for review addresses: gh's view of the clone's GitHub repository, else local/<folder>. */
