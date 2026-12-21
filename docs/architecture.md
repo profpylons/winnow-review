@@ -85,4 +85,6 @@ One value in the shell, `current` (the address's `f=`), says which file the revi
 | `GET /api/threads?base&head` | host threads mapped into base..head |
 | `GET /api/conversation` | PR description, conversation, verdicts and outdated threads |
 | `GET /api/placements` | where each open comment or suggestion lands at the PR head, or `null` |
-| `POST /api/submit` | `{ verdict, body }`; 409 `{ unplaced }` when a comment cannot be placed |
+| `POST /api/render` | `{ text }` → `{ html }` as the host will show it; `{}` without a host, and nothing is sent |
+| `GET /api/emoji` | the host's emoji: shortcode → image URL; `{}` without a host |
+| `POST /api/submit` | `{ verdict }`; 409 `{ unplaced }` when a comment cannot be placed |

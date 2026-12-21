@@ -173,4 +173,17 @@ export function usePairs(changeSet: Loaded | undefined): Pairs | undefined {
   return pairs
 }
 
+const rendered = new Map<string, Promise<string | undefined>>()
+/** Markdown as the review host will show it; undefined without a host. */
+export function render(text: string) {
+  let html = rendered.get(text)
+  if (!html) {
+    html = fetch(api('/api/render'), { method: 'POST', body: JSON.stringify({ text }) })
+      .then((res) => (res.ok ? res.json() : {}))
+      .then((res: { html?: string }) => res.html)
+    rendered.set(text, html)
+  }
+  return html
+}
+
 export { get }

@@ -29,6 +29,8 @@ export interface ReviewHost {
   threads(pr: PullRequestRef, repo: Repo): Promise<Thread[]> // lines counted at the PR head (additions) or base (deletions)
   conversation(pr: PullRequestRef, repo: Repo): Promise<Post[]>
   submit(pr: PullRequestRef, repo: Repo, review: { commit: string; body: string; verdict: Verdict; comments: ReviewComment[] }): Promise<{ url: string }>
+  render?(text: string, pr: PullRequestRef, repo: Repo): Promise<string> // sanitised HTML, as the host will show the text
+  emoji?(repo: Repo): Promise<Record<string, string>> // shortcode → image URL
 }
 
 export interface Plugin {

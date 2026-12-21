@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react'
 import { agentPrompt } from '../../core/agent'
 import type { Draft, Placement, Post, Thread, Verdict } from '../../core/feedback'
 import { api, get, type Loaded } from '../session'
-import { KIND_LABEL, lines, PostView, SuggestionDiff } from './Cards'
+import { EmojiTextarea } from '../parts/EmojiTextarea'
+import { DraftBody, KIND_LABEL, lines, PostView, SuggestionDiff } from './Cards'
 
 interface Props {
   changeSet: Loaded
@@ -149,7 +150,7 @@ export function FeedbackPanel({ changeSet, drafts, onDrafts, onSubmitted, onClos
                       {at && !stacked && (at.start !== d.anchor.start || at.end !== d.anchor.end) && ` → line ${at.end} at PR head`}
                     </span>
                   )}
-                  {d.body && <p className="card-body">{d.body}</p>}
+                  <DraftBody draft={d} />
                   {d.kind === 'suggestion' && <SuggestionDiff draft={d} />}
                   <div className="actions">
                     {flagged && d.kind === 'comment' && (
@@ -190,7 +191,7 @@ export function FeedbackPanel({ changeSet, drafts, onDrafts, onSubmitted, onClos
           <>
             <label className="stack">
               <span>Review message</span>
-              <textarea rows={3} value={message} placeholder="Sent with your verdict, at the top of your review" onChange={(e) => setMessage(e.currentTarget.value)} />
+              <EmojiTextarea rows={3} value={message} placeholder="Sent with your verdict, at the top of your review" onValue={setMessage} />
             </label>
             <fieldset className="verdict">
               <legend className="visually-hidden">Verdict</legend>

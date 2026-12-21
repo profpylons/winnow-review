@@ -95,6 +95,9 @@ export async function createApp({ repo, plugins, arg, name, clientDir }: Options
     r.threads.catch(() => (r.threads = undefined))
     return r.threads
   }
+  // Hosts are slow to ask, and their answers here do not change while the server runs.
+  const rendered = new Map<string, Promise<string>>()
+  let emoji: Promise<Record<string, string>> | undefined
   const filesOf = (r: Review) => (r.files ??= repo.files(r.changeSet.head))
   // Pairs cover every test at head, so a changed file's existing tests are found too.
   const pairsOf = (r: Review) =>
@@ -169,6 +172,27 @@ export async function createApp({ repo, plugins, arg, name, clientDir }: Options
       const open = (await state.drafts(r.changeSet)).filter((d) => d.kind !== 'agent' && d.state === 'open' && d.anchor)
       const placed = await Promise.all(open.map(async (d) => [d.id, (await placeDraft(repo, r.changeSet, d)) ?? null] as const))
       return c.json(Object.fromEntries(placed) as Record<string, Placement | null>)
+    })
+    // Without a host, drafts stay plain text and never leave the machine.
+    .post('/api/render', async (c) => {
+      const r = c.get('review')
+      const h = host(r)
+      if (!h?.render) return c.json({})
+      const { text } = await c.req.json<{ text: string }>()
+      let html = rendered.get(text)
+      if (!html) {
+        html = h.render(text, r.changeSet.pullRequest!, repo)
+        rendered.set(text, html)
+        html.catch(() => rendered.delete(text))
+      }
+      return c.json({ html: await html })
+    })
+    .get('/api/emoji', async (c) => {
+      const h = host(c.get('review'))
+      if (!h?.emoji) return c.json({})
+      emoji ??= h.emoji(repo)
+      emoji.catch(() => (emoji = undefined))
+      return c.json(await emoji)
     })
     .get('/api/suggestions.patch', async (c) => {
       const r = c.get('review')

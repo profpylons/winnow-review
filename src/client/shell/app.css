@@ -100,6 +100,10 @@ button:disabled { opacity: 0.5; cursor: default; }
 .post-body .blob-num { display: none; }
 .post-body .blob-code-deletion .x { background: light-dark(rgb(255 129 130 / 0.4), rgb(248 81 73 / 0.4)); }
 .post-body .blob-code-addition .x { background: light-dark(#abf2bc, rgb(46 160 67 / 0.4)); }
+.emoji-list { display: flex; flex-direction: column; margin: 4px 8px; padding: 4px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); font-weight: 400; }
+.emoji-list [role='option'] { padding: 2px 6px; border-radius: 4px; cursor: pointer; }
+.emoji-list [aria-selected='true'] { background: var(--accent-soft); }
+.emoji-list img { width: 16px; height: 16px; vertical-align: -3px; }
 .card .notice { margin: 0 12px; color: light-dark(#9a6700, #d29922); }
 .card.form { border-color: var(--accent); }
 .card.form textarea { display: block; width: 100%; box-sizing: border-box; border: 0; padding: 8px 12px; resize: vertical; font: inherit; background: transparent; color: var(--text); }
@@ -116,7 +120,11 @@ button:disabled { opacity: 0.5; cursor: default; }
 /* GitHub's HTML has line breaks between its blocks; only plain-text bodies keep theirs. */
 .post-body { overflow-wrap: anywhere; white-space: normal; }
 .post-body img { max-width: 100%; }
-.post-body pre { overflow-x: auto; }
+.post-body > :first-child { margin-top: 0; }
+.post-body > :last-child { margin-bottom: 0; }
+.post-body pre { overflow-x: auto; padding: 8px 12px; border-radius: 6px; background: var(--surface); }
+.post-body code { padding: 0.15em 0.35em; border-radius: 4px; background: var(--hover); font: 0.9em ui-monospace, monospace; }
+.post-body pre code { padding: 0; background: none; }
 
 .feedback-panel { position: fixed; z-index: 20; top: 64px; right: 16px; bottom: 16px; width: 480px; display: flex; flex-direction: column; background: var(--bg); border: 1px solid var(--border); border-radius: 12px; box-shadow: 0 12px 32px rgb(0 0 0 / 0.25); overflow: hidden; }
 .panel-tabs { display: flex; gap: 4px; padding: 8px; border-bottom: 1px solid var(--border); }
