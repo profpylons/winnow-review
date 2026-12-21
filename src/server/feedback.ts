@@ -89,34 +89,34 @@ export async function place(repo: Repo, cs: ChangeSet, anchor: Anchor): Promise<
 const sameLines = (text: string, [start, end]: [number, number], lines: string[]) => JSON.stringify(text.split('\n').slice(start - 1, end)) === JSON.stringify(lines)
 
 /** Where a draft goes; a suggestion only where its lines still read as when it was written. */
-export async function placeDraft(repo: Repo, cs: ChangeSet, d: Draft): Promise<Placement | undefined> {
-  const at = d.anchor && (await place(repo, cs, d.anchor))
-  if (!at || d.kind !== 'suggestion') return at
-  const head = pullRequests(cs).find((p) => p.number === at.pr)!.head
-  return sameLines(await repo.read(head, d.anchor!.path), [at.start, at.end], d.original!) ? at : undefined
+export async function placeDraft(repo: Repo, cs: ChangeSet, draft: Draft): Promise<Placement | undefined> {
+  const at = draft.anchor && (await place(repo, cs, draft.anchor))
+  if (!at || draft.kind !== 'suggestion') return at
+  const head = pullRequests(cs).find((pr) => pr.number === at.pr)!.head
+  return sameLines(await repo.read(head, draft.anchor!.path), [at.start, at.end], draft.original!) ? at : undefined
 }
 
 /** A patch applying open suggestions to the review's head, for `git apply`; those whose lines changed since are skipped. */
 export async function suggestionsPatch(repo: Repo, cs: ChangeSet, drafts: Draft[]) {
-  const open = drafts.filter((d) => d.kind === 'suggestion' && d.state === 'open' && d.anchor)
+  const open = drafts.filter((draft) => draft.kind === 'suggestion' && draft.state === 'open' && draft.anchor)
   const present = new Set(await repo.files(cs.head))
-  const skipped = open.filter((d) => !present.has(d.anchor!.path)).map((d) => d.id)
+  const skipped = open.filter((draft) => !present.has(draft.anchor!.path)).map((draft) => draft.id)
   let patch = ''
-  for (const path of new Set(open.map((d) => d.anchor!.path).filter((p) => present.has(p)))) {
+  for (const path of new Set(open.map((draft) => draft.anchor!.path).filter((path) => present.has(path)))) {
     const before = await repo.read(cs.head, path)
-    const m = mapper(repo, path)
-    const edits: { d: Draft; at: [number, number] }[] = []
-    for (const d of open.filter((d) => d.anchor!.path === path)) {
-      const at = await m.map(d.anchor!.rev, cs.head, [d.anchor!.start, d.anchor!.end])
-      if (at && sameLines(before, at, d.original!)) edits.push({ d, at })
-      else skipped.push(d.id)
+    const lineMapper = mapper(repo, path)
+    const edits: { draft: Draft; at: [number, number] }[] = []
+    for (const draft of open.filter((draft) => draft.anchor!.path === path)) {
+      const at = await lineMapper.map(draft.anchor!.rev, cs.head, [draft.anchor!.start, draft.anchor!.end])
+      if (at && sameLines(before, at, draft.original!)) edits.push({ draft, at })
+      else skipped.push(draft.id)
     }
     // Bottom first, so earlier line numbers stay put; one overlapping the edit below it is skipped.
     const lines = before.split('\n')
     let floor = Infinity
-    for (const { d, at } of edits.sort((x, y) => y.at[0] - x.at[0])) {
-      if (at[1] >= floor) skipped.push(d.id)
-      else (lines.splice(at[0] - 1, at[1] - at[0] + 1, ...d.replacement!), (floor = at[0]))
+    for (const { draft, at } of edits.sort((lower, upper) => upper.at[0] - lower.at[0])) {
+      if (at[1] >= floor) skipped.push(draft.id)
+      else (lines.splice(at[0] - 1, at[1] - at[0] + 1, ...draft.replacement!), (floor = at[0]))
     }
     patch += await repo.patch(path, before, lines.join('\n'))
   }

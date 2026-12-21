@@ -72,8 +72,8 @@ export class Repo {
         await writeFile(join(dir, side, path), text)
       }
       return await exec('git', [...GIT, 'diff', '--no-index', '--no-ext-diff', '--no-prefix', '--', `a/${path}`, `b/${path}`], { cwd: dir, ...MAX }).then(
-        (r) => r.stdout,
-        (e) => (e.code === 1 ? (e.stdout as string) : Promise.reject(e)),
+        (result) => result.stdout,
+        (error) => (error.code === 1 ? (error.stdout as string) : Promise.reject(error)),
       )
     } finally {
       await rm(dir, { recursive: true, force: true })

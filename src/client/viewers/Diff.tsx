@@ -119,15 +119,15 @@ export function DiffViewer({ files, details, openDetails, onToggleDetail, onClos
       enableGutterUtility: true,
       lineHoverHighlight: 'number',
       // Editing, and expanding unchanged lines, need both files whole.
-      async loadDiffFiles(fd) {
+      async loadDiffFiles(fileDiff) {
         const { base, head } = scopeRef.current
         const read = (rev: string, path: string, absent: boolean) =>
           absent ? Promise.resolve('') : get<string>(`/api/file?path=${encodeURIComponent(path)}&rev=${rev}`, 'text')
-        const old = fd.prevName ?? fd.name
-        const [before, after] = await Promise.all([read(base, old, fd.type === 'new'), read(head, fd.name, fd.type === 'deleted')])
-        heads.current.set(fd.name, after)
-        const newFile = { name: fd.name, contents: after }
-        return fd.type === 'rename-pure' ? { oldFile: null, newFile } : { oldFile: { name: old, contents: before }, newFile }
+        const old = fileDiff.prevName ?? fileDiff.name
+        const [before, after] = await Promise.all([read(base, old, fileDiff.type === 'new'), read(head, fileDiff.name, fileDiff.type === 'deleted')])
+        heads.current.set(fileDiff.name, after)
+        const newFile = { name: fileDiff.name, contents: after }
+        return fileDiff.type === 'rename-pure' ? { oldFile: null, newFile } : { oldFile: { name: old, contents: before }, newFile }
       },
       onGutterUtilityClick(range, { item }) {
         if (item.type === 'diff') startDraftRef.current(range, item.id)
@@ -145,23 +145,23 @@ export function DiffViewer({ files, details, openDetails, onToggleDetail, onClos
   }
   // The edit becomes a draft and the file goes back as it was: suggestions never change the diff.
   const completeEdit = (event: FileDiffEditCompleteEvent<Meta, undefined>, path: string) => {
-    const s = suggesting.current
-    if (s?.body === undefined || !event.newFile) return
-    const found = suggestionFrom(heads.current.get(path) ?? '', event.newFile.contents, s.anchor.start, s.anchor.end)
+    const current = suggesting.current
+    if (current?.body === undefined || !event.newFile) return
+    const found = suggestionFrom(heads.current.get(path) ?? '', event.newFile.contents, current.anchor.start, current.anchor.end)
     if (!found) {
-      s.body = undefined
+      current.body = undefined
       setNotice('Edit the code to suggest a change.')
       setEditPath(path)
       return
     }
     feedback.save({
-      id: s.draft?.id ?? crypto.randomUUID(),
+      id: current.draft?.id ?? crypto.randomUUID(),
       kind: 'suggestion',
-      anchor: { ...s.anchor, start: found.start, end: found.end },
+      anchor: { ...current.anchor, start: found.start, end: found.end },
       lineText: found.original[0],
       original: found.original,
       replacement: found.replacement,
-      body: s.body,
+      body: current.body,
       state: 'open',
     })
     close()

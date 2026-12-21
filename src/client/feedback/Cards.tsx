@@ -35,9 +35,9 @@ export function DraftForm({ anchor, draft, notice, onCancel, onKind, onSave }: F
       }}
     >
       <div className="card-head segmented-row" role="group" aria-label="Kind of feedback">
-        {kinds.map((k) => (
-          <button key={k} type="button" aria-pressed={kind === k} onClick={() => (setKind(k), onKind?.(k))}>
-            {KIND_LABEL[k]}
+        {kinds.map((option) => (
+          <button key={option} type="button" aria-pressed={kind === option} onClick={() => (setKind(option), onKind?.(option))}>
+            {KIND_LABEL[option]}
           </button>
         ))}
         {anchor && <span className="muted push">{lines(anchor)}</span>}
@@ -72,14 +72,14 @@ export function DraftForm({ anchor, draft, notice, onCancel, onKind, onSave }: F
 export function SuggestionDiff({ draft }: { draft: Draft }) {
   return (
     <pre className="suggestion" aria-label="Suggested change">
-      {draft.original?.map((l, i) => (
-        <div key={`-${i}`} className="del">
-          {l || ' '}
+      {draft.original?.map((line, index) => (
+        <div key={`-${index}`} className="del">
+          {line || ' '}
         </div>
       ))}
-      {draft.replacement?.map((l, i) => (
-        <div key={`+${i}`} className="add">
-          {l || ' '}
+      {draft.replacement?.map((line, index) => (
+        <div key={`+${index}`} className="add">
+          {line || ' '}
         </div>
       ))}
     </pre>
