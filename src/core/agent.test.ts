@@ -26,4 +26,11 @@ describe('agentPrompt', () => {
       ].join('\n'),
     )
   })
+
+  it('spells out the replacement a suggestion proposes', () => {
+    const prompt = agentPrompt('#7 Add tax', 'head000', [
+      { id: '1', kind: 'suggestion', anchor: { path: 'a.ts', side: 'additions', start: 3, end: 3, rev: 'head000' }, lineText: 'return total', body: '', original: ['return total'], replacement: ['return round(total)'], state: 'open' },
+    ])
+    expect(prompt).toContain('1. a.ts:3\n   > return total\n   Replace with:\n   ```\n   return round(total)\n   ```')
+  })
 })
