@@ -1,4 +1,4 @@
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { revisionsOf, WORKTREE, type ChangeSet } from '../core/changeset.js'
 import type { Draft } from '../core/feedback.js'
@@ -7,9 +7,12 @@ import { pullRequests } from './feedback.js'
 
 const read = async <T>(file: string): Promise<T | undefined> => JSON.parse(await readFile(file, 'utf8').catch(() => 'null')) ?? undefined
 
+// Replaced whole by a rename, so another server or a concurrent read never sees half a file.
 async function write(file: string, value: unknown) {
   await mkdir(dirname(file), { recursive: true })
-  await writeFile(file, JSON.stringify(value))
+  const temp = `${file}.${process.pid}.tmp`
+  await writeFile(temp, JSON.stringify(value))
+  await rename(temp, file)
 }
 
 function merge(into: Marks, from: Marks): Marks {
@@ -46,6 +49,10 @@ export function repoState(dir: string) {
       }
     })()
 
+  // Saves read, merge and write, so they run one at a time.
+  let saving = Promise.resolve()
+  const queued = (save: () => Promise<void>) => (saving = saving.then(save, save))
+
   const allDrafts = async (): Promise<Draft[]> =>
     (await read(draftsFile)) ??
     Object.entries((await read<Record<string, Draft[]>>(join(dir, 'drafts.json'))) ?? {}).flatMap(([review, drafts]) => drafts.map((d) => ({ review, ...d })))
@@ -56,16 +63,18 @@ export function repoState(dir: string) {
       return { marks, head: heads[cs.key] }
     },
     // Unmarking saves false, so merging keeps marks saved meanwhile from other reviews and tabs.
-    async saveMarks(cs: ChangeSet, marks: Marks) {
-      const saved = await allMarks()
-      await write(marksFile, { marks: merge(saved.marks, marks), heads: { ...saved.heads, [cs.key]: cs.head } })
-    },
+    saveMarks: (cs: ChangeSet, marks: Marks) =>
+      queued(async () => {
+        const saved = await allMarks()
+        await write(marksFile, { marks: merge(saved.marks, marks), heads: { ...saved.heads, [cs.key]: cs.head } })
+      }),
     drafts: async (cs: ChangeSet) => (await allDrafts()).filter((d) => shows(d, cs)),
     /** Replaces the drafts the review shows. */
-    async saveDrafts(cs: ChangeSet, drafts: Draft[]) {
-      const others = (await allDrafts()).filter((d) => !shows(d, cs))
-      const placed = drafts.map((d) => ({ ...d, review: d.review ?? cs.key, pr: d.anchor ? undefined : (d.pr ?? cs.pullRequest?.number) }))
-      await write(draftsFile, [...others, ...placed])
-    },
+    saveDrafts: (cs: ChangeSet, drafts: Draft[]) =>
+      queued(async () => {
+        const others = (await allDrafts()).filter((d) => !shows(d, cs))
+        const placed = drafts.map((d) => ({ ...d, review: d.review ?? cs.key, pr: d.anchor ? undefined : (d.pr ?? cs.pullRequest?.number) }))
+        await write(draftsFile, [...others, ...placed])
+      }),
   }
 }
