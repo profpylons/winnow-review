@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { execFile } from 'node:child_process'
+import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { serve } from '@hono/node-server'
@@ -37,11 +38,12 @@ try {
   const [plugins, name] = await Promise.all([loadPlugins(repo.root), repoName(repo)])
   if (!sourceFor(plugins, arg)) throw new Error(`Nothing recognises "${arg}".\n${USAGE}`)
   const clientDir = fileURLToPath(new URL('../dist/client', import.meta.url))
+  const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
   const app = await createApp({ repo, plugins, arg, name, clientDir })
 
   serve({ fetch: app.fetch, port: Number(values.port) }, ({ port }) => {
     const url = `http://localhost:${port}${pathFor(arg, name)}`
-    console.log(`winnow-review: ${url}`)
+    console.log(`winnow-review ${version}\nwinnow-review: ${url}`)
     if (values.open) execFile(process.platform === 'darwin' ? 'open' : 'xdg-open', [url])
   })
 } catch (e) {
