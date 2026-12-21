@@ -92,7 +92,7 @@ export function FeedbackPanel({ changeSet, drafts, onDrafts, onSubmitted, onClos
   }
 
   return (
-    <aside className="feedback-panel" aria-label="Feedback">
+    <aside className="feedback-panel" aria-label="Conversation">
       <div className="panel-tabs">
         {pr && (
           <button type="button" aria-pressed={tab === 'conversation'} onClick={() => setTab('conversation')}>
@@ -102,7 +102,7 @@ export function FeedbackPanel({ changeSet, drafts, onDrafts, onSubmitted, onClos
         <button type="button" aria-pressed={tab === 'batch'} onClick={() => setTab('batch')}>
           {pr ? 'Batch' : 'Notes'} · {open.length}
         </button>
-        <button type="button" className="icon push" aria-label="Close feedback panel" onClick={onClose}>
+        <button type="button" className="icon push" aria-label="Close conversation panel" onClick={onClose}>
           ✕
         </button>
       </div>

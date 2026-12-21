@@ -238,7 +238,7 @@ export function App() {
           onOpenFeedback={() => setPanel(true)}
         />
         <button type="button" className={openDrafts && !panel ? 'primary' : undefined} aria-pressed={panel} onClick={() => setPanel(!panel)}>
-          Feedback{openDrafts ? ` · ${openDrafts}` : ''}
+          Conversation{openDrafts ? ` · ${openDrafts}` : ''}
         </button>
       </header>
       <ChangeMap files={selected} onOpen={open} />

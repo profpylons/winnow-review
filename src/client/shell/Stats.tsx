@@ -29,7 +29,7 @@ export function Stats({ progress: p, drafts, posted, pullRequest, onOpenFeedback
           <Count value={p.toRead.files} /> <span className="muted">/ {p.total.files}</span>
         </span>
       </div>
-      <button type="button" className="tile" title="Open the feedback panel" onClick={onOpenFeedback}>
+      <button type="button" className="tile" title="Open the conversation panel" onClick={onOpenFeedback}>
         <span className="caption">{pullRequest ? 'Comments' : 'Notes'}</span>
         <span className="value">
           <Count value={drafts} /> <span className="muted">{pullRequest ? (drafts === 1 ? 'draft' : 'drafts') : 'open'}</span>
