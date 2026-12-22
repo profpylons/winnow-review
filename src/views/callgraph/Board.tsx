@@ -19,7 +19,7 @@ interface Column {
   files: [string, string[]][] // nodes grouped by file, in order
 }
 
-/** Columns by distance from the changed function: tests on the left, libraries on the right; each sorted towards what it joins. */
+/** Columns by distance from the changed function: libraries on the left, tests on the right; each sorted towards what it joins. */
 function layout(g: FunctionGraph): { columns: Column[]; left: number; right: number } {
   const kind = new Map(g.nodes.map((n) => [n.id, n.kind]))
   const up = g.edges.filter((e) => e.tests > 0)
@@ -52,7 +52,7 @@ function layout(g: FunctionGraph): { columns: Column[]; left: number; right: num
     for (const id of col) files.set(path(id), [...(files.get(path(id)) ?? []), id])
     return { depth: left + i, files: [...files].sort((a, b) => mean(a[1]) - mean(b[1])) }
   })
-  return { columns: columns.filter((c) => c.files.length), left, right }
+  return { columns: columns.filter((c) => c.files.length).reverse(), left, right }
 }
 
 // Each test's way up to the function, one edge per step.
@@ -90,6 +90,7 @@ export function Board({ graph: g, added, code, open }: Props) {
   const [widths, setWidths] = useStoredState<Record<string, number>>('callgraphWidths', {})
   const [ribbons, setRibbons] = useState<Ribbon[]>([])
   const board = useRef<HTMLDivElement>(null)
+  const scroll = useRef<HTMLDivElement>(null)
 
   const colours = useMemo(() => {
     const map = new Map<string, string>()
@@ -105,6 +106,11 @@ export function Board({ graph: g, added, code, open }: Props) {
     }
     return () => void (live = false)
   }, [g, code])
+
+  useLayoutEffect(() => {
+    const changed = board.current?.querySelector(`[data-node="${CSS.escape(g.id)}"]`)?.closest<HTMLElement>('.cg-column')
+    if (changed && scroll.current) scroll.current.scrollLeft = changed.offsetLeft - 24
+  }, [g])
 
   // Ribbons join measured places, so they are drawn after layout and again whenever the board's size changes.
   useLayoutEffect(() => {
@@ -128,7 +134,7 @@ export function Board({ graph: g, added, code, open }: Props) {
         const t = target.getBoundingClientRect()
         const f = from.getBoundingClientRect()
         const r = to.getBoundingClientRect()
-        return [{ edge, source, target, x1: f.right - box.left, y1: s.top + s.height / 2 - box.top, x2: r.left - box.left, y2: t.top + t.height / 2 - box.top, w: widthOf(edge), o1: 0, o2: 0 }]
+        return [{ edge, source, target, x1: f.left - box.left, y1: s.top + s.height / 2 - box.top, x2: r.right - box.left, y2: t.top + t.height / 2 - box.top, w: widthOf(edge), o1: 0, o2: 0 }]
       })
       // Ribbons sharing an end stack side by side there, in the order of their other ends.
       const stack = (end: 'source' | 'target', other: 'y1' | 'y2', offset: 'o1' | 'o2') => {
@@ -163,7 +169,7 @@ export function Board({ graph: g, added, code, open }: Props) {
   return (
     <>
       {!g.tests && <p className="cg-warn cg-note">No test reaches {g.name}.</p>}
-      <div className="cg-scroll">
+      <div className="cg-scroll" ref={scroll}>
         <div className={`cg-board ${active ? 'cg-lit' : ''}`} ref={board} onMouseLeave={() => setPreview(undefined)}>
           <svg className="cg-ribbons" aria-hidden="true">
             {ribbons.map(({ edge, d }) => (
