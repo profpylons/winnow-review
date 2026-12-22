@@ -1,12 +1,16 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { Splitter } from '../../client/parts/Splitter'
+import { useStoredState } from '../../client/session'
 import type { FunctionGraph, GraphEdge, GraphNode, Span } from '../../core/callgraph'
+import type { Token } from '../../view'
 
 const PALETTE = ['#2f81f7', '#3fb950', '#d29922', '#db61a2', '#39c5cf', '#f0883e', '#a371f7', '#8b949e']
+const WIDTHS: Record<string, number> = { tests: 472, libraries: 220 }
 
 interface Props {
   graph: FunctionGraph
   added: Record<string, number[]>
-  lines(path: string): Promise<string[]>
+  code(path: string, first: number, last: number): Promise<Token[][]>
   open(path: string): void
 }
 
@@ -74,7 +78,7 @@ const ribbon = (x1: number, y1: number, x2: number, y2: number, w: number) => {
 }
 const widthOf = (e: GraphEdge) => (e.tests ? Math.min(16, 2 + 2 * e.tests) : 3)
 
-export function Board({ graph: g, added, lines, open }: Props) {
+export function Board({ graph: g, added, code, open }: Props) {
   const byId = useMemo(() => new Map(g.nodes.map((n) => [n.id, n])), [g])
   const { columns, left, right } = useMemo(() => layout(g), [g])
   const paths = useMemo(() => testPaths(g), [g])
@@ -82,7 +86,8 @@ export function Board({ graph: g, added, lines, open }: Props) {
   const [selected, setSelected] = useState(firstTest)
   const [preview, setPreview] = useState<string>()
   const [unfolded, setUnfolded] = useState(() => new Set([g.id]))
-  const [texts, setTexts] = useState<Record<string, string[]>>({})
+  const [tokens, setTokens] = useState<Record<string, Token[][]>>({})
+  const [widths, setWidths] = useStoredState<Record<string, number>>('callgraphWidths', {})
   const [ribbons, setRibbons] = useState<Ribbon[]>([])
   const board = useRef<HTMLDivElement>(null)
 
@@ -94,10 +99,12 @@ export function Board({ graph: g, added, lines, open }: Props) {
 
   useEffect(() => {
     let live = true
-    for (const file of new Set(g.nodes.flatMap((n) => (n.path ? [n.path] : []))))
-      void lines(file).then((text) => live && setTexts((t) => ({ ...t, [file]: text })))
+    for (const n of g.nodes) {
+      const last = Math.max(n.end ?? n.line ?? 0, ...g.edges.flatMap((e) => (e.from === n.id && e.at ? [e.at.line] : [])))
+      if (n.path && n.line) void code(n.path, n.line, last).then((lines) => live && setTokens((t) => ({ ...t, [n.id]: lines })))
+    }
     return () => void (live = false)
-  }, [g, lines])
+  }, [g, code])
 
   // Ribbons join measured places, so they are drawn after layout and again whenever the board's size changes.
   useLayoutEffect(() => {
@@ -141,7 +148,7 @@ export function Board({ graph: g, added, lines, open }: Props) {
     const resized = new ResizeObserver(measure)
     resized.observe(el)
     return () => resized.disconnect()
-  }, [g, selected, unfolded, texts])
+  }, [g, selected, unfolded, tokens])
 
   const active = preview ?? selected
   const route = new Set(active ? paths.get(active) : [])
@@ -151,6 +158,7 @@ export function Board({ graph: g, added, lines, open }: Props) {
 
   const head = (depth: number) =>
     depth === left ? 'Tests' : depth < 0 ? `${-depth} step${depth < -1 ? 's' : ''} up` : depth === 0 ? 'Changed' : depth === right ? 'Libraries' : 'Calls'
+  const widthKey = (depth: number) => (depth === left ? 'tests' : depth === right ? 'libraries' : String(depth))
 
   return (
     <>
@@ -168,53 +176,60 @@ export function Board({ graph: g, added, lines, open }: Props) {
               </path>
             ))}
           </svg>
-          {columns.map((column) => (
-            <div key={column.depth} className="cg-column">
-              <div className="cg-column-head">{head(column.depth)}</div>
-              {column.files.map(([file, ids]) =>
-                byId.get(ids[0])?.kind === 'library' ? (
-                  ids.map((id) => <Library key={id} node={byId.get(id)!} calls={g.edges.filter((e) => e.to === id)} />)
-                ) : (
-                  <div key={file} className="cg-file" style={{ ['--cg-file' as string]: colours.get(file) }}>
-                    <div className="cg-file-name" title={file}>
-                      {file}
-                    </div>
-                    {ids.map((id) => {
-                      const node = byId.get(id)!
-                      if (node.kind === 'test' && id !== selected)
-                        return (
-                          <button
-                            key={id}
-                            type="button"
-                            className={`cg-row ${onRoute.has(id) ? 'cg-on' : ''}`}
-                            data-node={id}
-                            title={`${node.name} · ${node.path}:${node.line}`}
-                            onClick={() => setSelected(id)}
-                            onMouseEnter={() => setPreview(id)}
-                            onMouseLeave={() => setPreview(undefined)}
-                          >
-                            <Name name={node.name} /> <span className="cg-muted">line {node.line}</span>
-                          </button>
-                        )
-                      return (
-                        <Card
-                          key={id}
-                          node={node}
-                          full={unfolded.has(id) || id === selected}
-                          text={node.path ? texts[node.path] : undefined}
-                          added={new Set(node.path ? added[node.path] : [])}
-                          anchors={g.edges.filter((e) => e.from === id && e.at).map((e) => e.at!)}
-                          on={onRoute.has(id) || node.kind === 'callee'}
-                          onToggle={() => toggle(id)}
-                          onOpen={() => node.path && open(node.path)}
-                        />
-                      )
-                    })}
-                  </div>
-                ),
-              )}
-            </div>
-          ))}
+          {columns.map((column) => {
+            const key = widthKey(column.depth)
+            const width = widths[key] ?? WIDTHS[key] ?? 432
+            return (
+              <Fragment key={column.depth}>
+                <div className="cg-column" style={{ width }}>
+                  <div className="cg-column-head">{head(column.depth)}</div>
+                  {column.files.map(([file, ids]) =>
+                    byId.get(ids[0])?.kind === 'library' ? (
+                      ids.map((id) => <Library key={id} node={byId.get(id)!} calls={g.edges.filter((e) => e.to === id)} />)
+                    ) : (
+                      <div key={file} className="cg-file" style={{ ['--cg-file' as string]: colours.get(file) }}>
+                        <div className="cg-file-name" title={file}>
+                          {file}
+                        </div>
+                        {ids.map((id) => {
+                          const node = byId.get(id)!
+                          if (node.kind === 'test' && id !== selected)
+                            return (
+                              <button
+                                key={id}
+                                type="button"
+                                className={`cg-row ${onRoute.has(id) ? 'cg-on' : ''}`}
+                                data-node={id}
+                                title={`${node.name} · ${node.path}:${node.line}`}
+                                onClick={() => setSelected(id)}
+                                onMouseEnter={() => setPreview(id)}
+                                onMouseLeave={() => setPreview(undefined)}
+                              >
+                                <Name name={node.name} /> <span className="cg-muted">line {node.line}</span>
+                              </button>
+                            )
+                          return (
+                            <Card
+                              key={id}
+                              node={node}
+                              full={unfolded.has(id) || id === selected}
+                              tokens={tokens[id]}
+                              added={new Set(node.path ? added[node.path] : [])}
+                              anchors={g.edges.filter((e) => e.from === id && e.at).map((e) => e.at!)}
+                              on={onRoute.has(id) || node.kind === 'callee'}
+                              onToggle={() => toggle(id)}
+                              onOpen={() => node.path && open(node.path)}
+                            />
+                          )
+                        })}
+                      </div>
+                    ),
+                  )}
+                </div>
+                <Splitter label={`Resize ${head(column.depth)}`} value={width} min={200} max={1600} onChange={(w) => setWidths({ ...widths, [key]: w })} />
+              </Fragment>
+            )
+          })}
         </div>
       </div>
       {g.tests > 0 && (
@@ -247,7 +262,7 @@ function Name({ name }: { name: string }) {
 interface CardProps {
   node: GraphNode
   full: boolean
-  text?: string[]
+  tokens?: Token[][]
   added: Set<number>
   anchors: Span[]
   on: boolean
@@ -256,7 +271,7 @@ interface CardProps {
 }
 
 // A function, folded to its def and the lines that lead on unless shown in full.
-function Card({ node, full, text, added, anchors, on, onToggle, onOpen }: CardProps) {
+function Card({ node, full, tokens, added, anchors, on, onToggle, onOpen }: CardProps) {
   const first = node.line ?? 1
   const last = node.end ?? first
   const anchorLines = new Set(anchors.map((a) => a.line))
@@ -266,7 +281,7 @@ function Card({ node, full, text, added, anchors, on, onToggle, onOpen }: CardPr
   for (const n of shown) {
     if (n > previous + 1) rows.push(<Fold key={`fold-${n}`} count={n - previous - 1} />)
     rows.push(
-      <Line key={n} n={n} text={text?.[n - 1] ?? ''} added={added.has(n)} sign={node.kind === 'changed'} def={n === first} spans={anchors.filter((a) => a.line === n)} />,
+      <Line key={n} n={n} tokens={tokens?.[n - first] ?? []} added={added.has(n)} sign={node.kind === 'changed'} def={n === first} spans={anchors.filter((a) => a.line === n)} />,
     )
     previous = n
   }
@@ -282,22 +297,45 @@ function Card({ node, full, text, added, anchors, on, onToggle, onOpen }: CardPr
           {node.path}:{node.line} ↗
         </button>
       </div>
-      <div className="cg-codebox cg-code">{text ? rows : <div className="cg-fold">Reading…</div>}</div>
+      <div className="cg-codebox cg-code">{tokens ? rows : <div className="cg-fold">Reading…</div>}</div>
     </div>
   )
 }
 
 const Fold = ({ count }: { count: number }) => <div className="cg-fold">⋯ {count === 1 ? '1 line' : `${count} lines`}</div>
 
-function Line({ n, text, added, sign, def, spans }: { n: number; text: string; added: boolean; sign: boolean; def: boolean; spans: Span[] }) {
-  const parts: ReactNode[] = []
+function Line({ n, tokens, added, sign, def, spans }: { n: number; tokens: Token[]; added: boolean; sign: boolean; def: boolean; spans: Span[] }) {
+  // Tokens are cut where a call starts or ends, so each call is marked whole.
+  const cuts = spans.flatMap((s) => [s.character, s.character + s.length])
+  const pieces: (Token & { at: number })[] = []
   let at = 0
-  for (const s of [...spans].sort((a, b) => a.character - b.character)) {
-    if (!s.length || s.character < at) continue
-    parts.push(text.slice(at, s.character), <mark key={s.character} className="cg-call">{text.slice(s.character, s.character + s.length)}</mark>)
-    at = s.character + s.length
+  for (const t of tokens) {
+    const start = at
+    for (const cut of [...cuts.filter((c) => c > start && c < start + t.text.length).sort((a, b) => a - b), start + t.text.length]) {
+      pieces.push({ text: t.text.slice(at - start, cut - start), color: t.color, at })
+      at = cut
+    }
   }
-  parts.push(text.slice(at) || (at ? '' : ' '))
+  const paint = (p: Token, i: number) => (
+    <span key={i} style={{ color: p.color }}>
+      {p.text}
+    </span>
+  )
+  const parts: ReactNode[] = []
+  for (let i = 0; i < pieces.length; ) {
+    const call = spans.find((s) => pieces[i].at >= s.character && pieces[i].at < s.character + s.length)
+    if (!call) {
+      parts.push(paint(pieces[i], i++))
+      continue
+    }
+    const inside: ReactNode[] = []
+    while (i < pieces.length && pieces[i].at < call.character + call.length) inside.push(paint(pieces[i], i++))
+    parts.push(
+      <mark key={`call-${call.character}`} className="cg-call">
+        {inside}
+      </mark>,
+    )
+  }
   return (
     <div className={`cg-ln ${added ? 'cg-add' : ''} ${spans.length ? 'cg-anchor' : ''} ${def ? 'cg-def' : ''}`} data-line={n}>
       <span className="cg-no">{n}</span>

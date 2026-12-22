@@ -1,5 +1,6 @@
+import { DEFAULT_THEMES, getFiletypeFromFileName, getSharedHighlighter } from '@pierre/diffs'
 import { useEffect, useRef, useState } from 'react'
-import type { MountedView, ViewContext, ViewModule } from '../../view'
+import type { MountedView, Token, ViewContext, ViewModule } from '../../view'
 import { api, get } from '../session'
 import type { PluginViewInfo } from '.'
 
@@ -14,6 +15,18 @@ function load(id: string): Promise<ViewModule> {
   return module
 }
 
+async function highlight(code: string, path: string): Promise<Token[][]> {
+  const lang = getFiletypeFromFileName(path)
+  try {
+    const highlighter = await getSharedHighlighter({ themes: Object.values(DEFAULT_THEMES), langs: [lang] })
+    return highlighter.codeToTokens(code, { lang, themes: DEFAULT_THEMES }).tokens.map((line) =>
+      line.map(({ content, htmlStyle: s }) => ({ text: content, color: s?.color && `light-dark(${s.color}, ${s['--shiki-dark'] ?? s.color})` })),
+    )
+  } catch {
+    return code.split('\n').map((text) => [{ text }])
+  }
+}
+
 type Given = Pick<ViewContext, 'path' | 'role' | 'partners' | 'files' | 'open'>
 
 /** Mounts a plugin's view and hands it the context as it changes. */
@@ -26,6 +39,7 @@ export function PluginView({ view, context }: { view: PluginViewInfo; context: G
     options: view.options,
     fetch: (path, init) => fetch(api(`/api/plugins/${encodeURIComponent(view.plugin)}/${path}`), init),
     readFile: (path) => get<string>(`/api/file?path=${encodeURIComponent(path)}`, 'text'),
+    highlight,
   }
   const latest = useRef(full)
   latest.current = full

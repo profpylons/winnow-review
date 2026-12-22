@@ -10,11 +10,13 @@ export function CallGraphView({ context }: { context: ViewContext }) {
   const [chosen, setChosen] = useState<string>()
   // Files read once per version of the review: its changed files change when it reloads.
   const reloaded = JSON.stringify(context.files)
-  const texts = useMemo(() => new Map<string, Promise<string[]>>(), [reloaded])
-  const lines = (file: string) => {
-    if (!texts.has(file)) texts.set(file, context.readFile(file).then((text) => text.split('\n')))
-    return texts.get(file)!
-  }
+  const code = useMemo(() => {
+    const files = new Map<string, Promise<string[]>>()
+    return (file: string, first: number, last: number) => {
+      if (!files.has(file)) files.set(file, context.readFile(file).then((text) => text.split('\n')))
+      return files.get(file)!.then((lines) => context.highlight(lines.slice(first - 1, last).join('\n'), file))
+    }
+  }, [reloaded])
 
   useEffect(() => {
     if (!path || role === 'test') return
@@ -48,7 +50,7 @@ export function CallGraphView({ context }: { context: ViewContext }) {
         preview. The highlighted text is the call itself; a ribbon's width is the tests taking that step; a dashed one goes through a base class method, which only
         some objects take. Click a card's name to unfold it.
       </p>
-      <Board key={graph.id} graph={graph} added={graphs.added} lines={lines} open={context.open} />
+      <Board key={graph.id} graph={graph} added={graphs.added} code={code} open={context.open} />
     </div>
   )
 }

@@ -16,5 +16,11 @@ export interface ViewContext {
   options: unknown
   fetch(path: string, init?: RequestInit): Promise<Response> // the plugin's routes, for this review
   readFile(path: string): Promise<string> // a file of the review, at its head
+  highlight(code: string, path: string): Promise<Token[][]> // one list per line, coloured as the page colours that file type
   open(path: string): void // makes a file the one in view
+}
+
+export interface Token {
+  text: string
+  color?: string // follows the page's light or dark scheme
 }

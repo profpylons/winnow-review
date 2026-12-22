@@ -138,6 +138,7 @@ The view's entry in `views`:
 | `options` | the view's `options` |
 | `fetch(path, init?)` | a request to the plugin's routes, for this review |
 | `readFile(path)` | a file of the review, at its head |
+| `highlight(code, path)` | `code` coloured as the page colours `path`'s file type: a list of `{ text, color? }` tokens per line, colours following light and dark |
 | `open(path)` | makes `path` the file in view |
 
 The view renders into the page, so the page's colours apply in light and dark: `var(--bg)`, `--surface`, `--border`, `--text`, `--muted`, `--accent`. Prefix your own class names. The module runs with the page's full access, as trusted as any of your dev dependencies.
