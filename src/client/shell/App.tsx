@@ -11,6 +11,7 @@ import { hop } from '../parts/motion'
 import { Splitter } from '../parts/Splitter'
 import { Toasts, useToasts } from '../parts/Toasts'
 import { Truncate } from '../parts/Truncate'
+import { Winnowing } from '../parts/Winnowing'
 import { FeedbackPanel, type PanelTab } from '../feedback/Panel'
 import { useChangeSet, useDrafts, useFilesFor, useMarks, usePairs, useStoredState, useThreads, useUrlState, type ReviewFile, type Scope } from '../session'
 import { strategiesFor } from '../strategies'
@@ -28,6 +29,8 @@ interface Placed {
   range: Range
   placement: 'panel' | 'timeline'
 }
+
+const LOADING = ['Fetching the crop…', 'Reaping what was pushed…', 'Gathering the sheaves…', 'Bringing in the harvest…']
 
 const inFocus = (focus: Focus, path: string) => path === focus.selected || focus.partners.some((p) => p.path === path)
 
@@ -158,7 +161,8 @@ export function App() {
   )
 
   if (error) return <div className="status">Could not load the change set: {error}</div>
-  if (!changeSet || !files || !selected || !allFiles || !scope || !progressNow) return <div className="status">Loading…</div>
+  if (!changeSet || !files || !selected || !allFiles || !scope || !progressNow)
+    return <Winnowing puns={LOADING} status="Loading the review: the change, its commits and any comments." />
 
   const markFiles = (marked: ReviewFile[], reviewed: boolean, from?: DOMRect) => {
     const open = marked.filter((f) => f.reviewed !== reviewed)

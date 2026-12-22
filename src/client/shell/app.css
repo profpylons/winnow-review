@@ -167,9 +167,30 @@ button.tile:hover { background: var(--hover); }
 .toast span { flex: 1; }
 .toast button { pointer-events: auto; }
 @keyframes toast-in { from { transform: translateY(-16px); opacity: 0; } }
+.winnowing { display: grid; justify-items: center; gap: 4px; padding: 64px 24px; font-size: 12px; }
+#root > .winnowing { box-sizing: border-box; height: 100%; align-content: center; }
+.winnowing p { margin: 0; }
+.winnowing .pun { margin-top: 8px; font-size: 14px; }
+.winnowing .basket { position: relative; width: 120px; height: 84px; }
+.winnowing .basket::after { content: ''; position: absolute; left: 30px; bottom: 0; width: 60px; height: 16px; border: 2px solid var(--muted); border-top: 0; border-radius: 0 0 50% 50% / 0 0 100% 100%; animation: winnow-toss 1.8s ease-in-out infinite; }
+.winnowing .basket i { position: absolute; left: calc(44px + var(--i) * 4px); bottom: 8px; border-radius: 50%; animation-duration: 1.8s; animation-iteration-count: infinite; animation-delay: calc(var(--i) * 0.06s); }
+.winnowing .grain { width: 6px; height: 4px; background: light-dark(#bf8700, #d29922); animation-name: winnow-grain; }
+.winnowing .chaff { width: 9px; height: 3px; background: light-dark(#b8a46a, #a8976a); animation-name: winnow-chaff; }
+@keyframes winnow-toss { 0%, 40%, 100% { transform: none; } 15% { transform: translateY(-4px) rotate(-6deg); } }
+@keyframes winnow-grain {
+  0%, 10%, 100% { transform: none; animation-timing-function: ease-out; }
+  45% { transform: translateY(calc(-34px - var(--i) * 3px)) rotate(180deg); animation-timing-function: ease-in; }
+  80% { transform: none; }
+}
+@keyframes winnow-chaff {
+  0%, 10% { transform: none; opacity: 0.9; animation-timing-function: ease-out; }
+  45% { transform: translate(8px, calc(-36px - var(--i) * 3px)) rotate(120deg); opacity: 0.9; }
+  100% { transform: translate(64px, -24px) rotate(420deg); opacity: 0; }
+}
 @media (prefers-reduced-motion: reduce) {
   .change-map, .change-map button { transition: none; }
   .toast { animation: none; }
+  .winnowing .basket::after, .winnowing .basket i { animation: none; }
 }
 
 .details-bar { display: flex; align-items: center; padding: 4px 8px 4px 16px; border-bottom: 1px solid var(--border); }

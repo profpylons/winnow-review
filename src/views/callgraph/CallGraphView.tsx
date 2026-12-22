@@ -1,11 +1,17 @@
 import { useEffect, useMemo, useState } from 'react'
-import type { FileGraphs } from '../../core/callgraph'
+import { Winnowing } from '../../client/parts/Winnowing'
+import type { FileGraphs, FunctionGraph } from '../../core/callgraph'
 import type { ViewContext } from '../../view'
 import { Board } from './Board'
 
-/** The changed functions of the file in view, one board at a time. */
+const PUNS = ['Tossing your code to the wind…', 'Letting the chaff blow away…', 'Following the grain from tests to change…', 'Threshing the call graph…']
+
+const fileOf = (g: FunctionGraph) => g.nodes.find((n) => n.id === g.id)?.path?.split('/').pop()
+
+/** The changed functions of the file in view, or those a test file in view reaches, one board at a time. */
 export function CallGraphView({ context }: { context: ViewContext }) {
   const { path, role } = context
+  const fromTests = role === 'test'
   const [graphs, setGraphs] = useState<FileGraphs | string>()
   const [chosen, setChosen] = useState<string>()
   // Files read once per version of the review: its changed files change when it reloads.
@@ -19,29 +25,29 @@ export function CallGraphView({ context }: { context: ViewContext }) {
   }, [reloaded])
 
   useEffect(() => {
-    if (!path || role === 'test') return
+    if (!path) return
     let live = true
     setGraphs(undefined)
     context
-      .fetch(`graphs?path=${encodeURIComponent(path)}`)
+      .fetch(`graphs?${fromTests ? 'tests' : 'path'}=${encodeURIComponent(path)}`)
       .then(async (res) => (res.ok ? ((await res.json()) as FileGraphs) : await res.text()))
       .then((result) => live && setGraphs(result), (e: Error) => live && setGraphs(e.message))
     return () => void (live = false)
   }, [path, role, reloaded])
 
-  if (!path || role === 'test') return <p className="cg-status">Pick a changed Python source to see how tests reach it.</p>
-  if (graphs === undefined) return <p className="cg-status">Reading the repository with pyright…</p>
+  if (!path) return <p className="cg-status">Pick a changed Python file.</p>
+  if (graphs === undefined) return <Winnowing puns={PUNS} status="pyright is reading the repository and following each changed function." />
   if (typeof graphs === 'string') return <p className="cg-status">{graphs}</p>
-  if (!graphs.functions.length) return <p className="cg-status">No changed function in this file.</p>
+  if (!graphs.functions.length) return <p className="cg-status">{fromTests ? 'No test in this file reaches a changed function.' : 'No changed function in this file.'}</p>
   const graph = graphs.functions.find((g) => g.id === chosen) ?? graphs.functions[0]
 
   return (
     <div className="cg">
       <div className="cg-bar">
-        <span className="cg-muted">Changed functions</span>
+        <span className="cg-muted">{fromTests ? 'Changed functions its tests reach' : 'Changed functions'}</span>
         {graphs.functions.map((g) => (
           <button key={g.id} type="button" className="cg-chip" aria-pressed={g === graph} onClick={() => setChosen(g.id)}>
-            <span className="cg-code">{g.name}</span> <span className={g.tests ? 'cg-muted' : 'cg-warn'}>{g.tests ? `${g.tests} test${g.tests === 1 ? '' : 's'}` : 'no tests'}</span>
+            <span className="cg-code">{g.name}</span> {fromTests && <span className="cg-muted">{fileOf(g)}</span>} <span className={g.tests ? 'cg-muted' : 'cg-warn'}>{g.tests ? `${g.tests} test${g.tests === 1 ? '' : 's'}` : 'no tests'}</span>
           </button>
         ))}
       </div>
@@ -50,7 +56,7 @@ export function CallGraphView({ context }: { context: ViewContext }) {
         preview. The highlighted text is the call itself; a ribbon's width is the tests taking that step; a dashed one goes through a base class method, which only
         some objects take. Click a card's name to unfold it.
       </p>
-      <Board key={graph.id} graph={graph} added={graphs.added} code={code} open={context.open} />
+      <Board key={graph.id} graph={graph} added={graphs.added} code={code} open={context.open} fromTests={fromTests} />
     </div>
   )
 }
