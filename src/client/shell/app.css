@@ -194,3 +194,4 @@ button.tile:hover { background: var(--hover); }
 .column { flex: none; display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--border); }
 .column-head { flex: none; display: flex; flex-direction: column; gap: 2px; padding: 6px 12px; border-bottom: 1px solid var(--border); background: var(--surface); min-width: 0; }
 .column-body { flex: 1; min-height: 0; }
+.plugin-view { flex: 1; min-height: 0; overflow: auto; }

@@ -1,4 +1,4 @@
-import { execFile } from 'node:child_process'
+import { execFile, spawn } from 'node:child_process'
 import { watch } from 'node:fs'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -89,6 +89,18 @@ export class Repo {
   async files(rev: string): Promise<string[]> {
     const out = rev === WORKTREE ? await this.git('ls-files', '-z', '--cached', '--others', '--exclude-standard') : await this.git('ls-tree', '-r', '-z', '--name-only', rev)
     return [...new Set(out.split('\0').filter(Boolean))]
+  }
+
+  /** The files at `rev`, written into `dir`. */
+  export(rev: string, dir: string): Promise<void> {
+    return new Promise((resolve, reject) => {
+      const tar = spawn('tar', ['-x', '-C', dir], { stdio: ['pipe', 'ignore', 'ignore'] })
+      const git = spawn('git', [...GIT, 'archive', rev], { cwd: this.root, stdio: ['ignore', 'pipe', 'ignore'] })
+      git.stdout.pipe(tar.stdin)
+      git.on('error', reject)
+      tar.on('error', reject)
+      tar.on('close', (code) => (code === 0 ? resolve() : reject(new Error(`could not export ${rev}`))))
+    })
   }
 
   async changedFiles(base: string, head: string): Promise<string[]> {

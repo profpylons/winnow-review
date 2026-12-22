@@ -6,6 +6,6 @@ export default defineConfig({
   plugins: [react()],
   build: { outDir: '../../dist/client', emptyOutDir: true },
   worker: { format: 'es' },
-  server: { proxy: { '/api': 'http://localhost:5174' } },
+  server: { proxy: { '/api': 'http://localhost:5174', '/plugins': 'http://localhost:5174' } },
   test: { root: '.', include: ['src/**/*.test.ts'] },
 })

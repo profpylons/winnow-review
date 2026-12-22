@@ -19,6 +19,9 @@ const USAGE = `usage: winnow-review [<pr-number> | <base>..<head> | <base>...<he
   --no-open       print the address without opening a browser
   -h, --help      show this help`
 
+// Ctrl-C and kill end with an ordinary exit, so exit handlers (pyright's temp folder) run.
+for (const signal of ['SIGINT', 'SIGTERM'] as const) process.once(signal, () => process.exit(130))
+
 try {
   const { values, positionals } = parseArgs({
     allowPositionals: true,

@@ -5,6 +5,7 @@ import { classify, type FileClass } from '../core/classify'
 import type { Draft, Thread } from '../core/feedback'
 import { isReviewed, mark, type Marks } from '../core/marks'
 import type { Pairs } from './navigators'
+import type { PluginViewInfo } from './viewers'
 
 export interface Scope {
   base: string
@@ -22,7 +23,7 @@ export interface ReviewFile {
   setAside: boolean // reviewed only by a pre-mark
 }
 
-export type Loaded = ChangeSet & { strategies: Strategy[]; canSubmit: boolean; version: number }
+export type Loaded = ChangeSet & { strategies: Strategy[]; views: PluginViewInfo[]; canSubmit: boolean; version: number }
 
 /** An API url for the review this page's address names. */
 export const api = (path: string) => `${path}${path.includes('?') ? '&' : '?'}review=${encodeURIComponent(location.pathname)}`
