@@ -1,6 +1,6 @@
 # Plugins
 
-Plugins are loaded from `winnow.config.js` at the root of the repository being reviewed. They run in Node, provide data only, and are tried before the built-ins.
+Plugins are loaded from `winnow.config.js` at the root of the repository being reviewed: your checkout, never the change under review. They run in Node and provide data, routes that serve their own data, and views that show it in the review area. They come before the built-ins, so a plugin's source is tried first and its view replaces a built-in view of the same id.
 
 ```js
 // winnow.config.js
@@ -84,9 +84,92 @@ export const forge = () => ({
 })
 ```
 
+## View
+
+A view fills the review area, beside the built-in Diff and Paired views; the review area switches between the views a strategy offers. Its code is one ES module that the page loads, with anything it imports bundled in. It talks to its own plugin's routes for data.
+
+```js
+// winnow.config.js: the TODO comments of the file in view.
+export default {
+  plugins: [
+    {
+      name: 'todos',
+      views: [{ id: 'todos', title: 'TODOs', module: new URL('./tools/todos-view.js', import.meta.url), strategies: ['files'], files: '**/*.{ts,py}' }],
+      async handle({ path, query, repo, changeSet }) {
+        if (path !== 'list') throw Object.assign(new Error('No such route'), { status: 404 })
+        const text = await repo.read(changeSet.head, query.path)
+        return text.split('\n').flatMap((line, i) => (line.includes('TODO') ? [{ line: i + 1, text: line.trim() }] : []))
+      },
+    },
+  ],
+}
+```
+
+```js
+// tools/todos-view.js
+export function mount(element, context) {
+  const show = async ({ path, fetch }) => {
+    const todos = path ? await (await fetch(`list?path=${encodeURIComponent(path)}`)).json() : []
+    element.replaceChildren(...todos.map(({ line, text }) => Object.assign(document.createElement('p'), { textContent: `${line}: ${text}` })))
+  }
+  show(context)
+  return { update: show, unmount: () => element.replaceChildren() }
+}
+```
+
+The view's entry in `views`:
+
+| Field | |
+|---|---|
+| `id` | names the view in strategies; an earlier plugin's view replaces a later one's with the same id |
+| `title` | its label on the view switcher |
+| `module` | path or `file:` URL of the view's ES module |
+| `strategies` | optional: ids of strategies to offer it in, after their own views |
+| `files` | optional: a glob; the view is offered only while the file in view matches |
+| `options` | optional: handed to the view as `context.options` |
+
+`mount(element, context)` is called when the view is shown, `update(context)` whenever the context changes, and `unmount()` when the view goes. The context:
+
+| Field | |
+|---|---|
+| `path` | the file in view: the one picked in Code → tests or Tests → code, else the one at the top of the review area |
+| `role`, `partners` | in Code → tests and Tests → code: whether `path` is a `source` or a `test`, and the files paired with it (`{ path, via }`) |
+| `files` | the changed files in scope: `{ path, added, removed, reviewed }` |
+| `options` | the view's `options` |
+| `fetch(path, init?)` | a request to the plugin's routes, for this review |
+| `readFile(path)` | a file of the review, at its head |
+| `open(path)` | makes `path` the file in view |
+
+The view renders into the page, so the page's colours apply in light and dark: `var(--bg)`, `--surface`, `--border`, `--text`, `--muted`, `--accent`. Prefix your own class names. The module runs with the page's full access, as trusted as any of your dev dependencies.
+
+### Routes
+
+`handle(request)` answers `GET` and `POST` requests to `/api/plugins/<name>/<path>` for the review the page shows. It returns a value sent as JSON; an error it throws is sent with the error's `status`, else 502.
+
+| Field | |
+|---|---|
+| `path` | the part of the URL after `/api/plugins/<name>/` |
+| `query` | the query parameters |
+| `body` | a `POST`'s JSON body |
+| `repo` | git in the clone, as diff sources have it |
+| `changeSet` | the review's change set: `base`, `head`, `commits`, `pullRequest` and the rest |
+| `version` | changes whenever the review reloads with different content (a push, an edit to the working tree), for keying caches |
+
+### Configuring a built-in
+
+A built-in plugin listed in `winnow.config.js` with options replaces the built-in one, with `winnow-review` installed in the repository:
+
+```js
+import { callGraph } from 'winnow-review/plugin'
+
+export default { plugins: [callGraph({ depth: 8 })] }
+```
+
+`callGraph` options: `depth`, the steps followed up from a changed function towards tests (6), and `callDepth`, the levels of calls shown below it (2).
+
 ## Strategy
 
-A strategy is plain data: the navigators to chain, with their placement, and the viewers to offer. It can only use pieces that exist in this build; a strategy naming an unknown piece is left out.
+A strategy is plain data: the navigators to chain, with their placement, and the views to offer, first by default. It can only use pieces that exist in this build: unknown views are left out, and so is a strategy left with none or naming an unknown navigator. A strategy with a built-in's id replaces it.
 
 ```js
 export const commitsInPanel = () => ({
@@ -102,4 +185,4 @@ export const commitsInPanel = () => ({
 })
 ```
 
-Navigators and viewers are UI and live in the repository (`src/client/navigators/`, `src/client/viewers/`): add one there and register it in `NAVIGATORS` or `VIEWERS`.
+Navigators, and the built-in Diff and Paired views, live in the repository (`src/client/navigators/`, `src/client/viewers/`): add one there and register it in `NAVIGATORS` or `VIEWERS`.
