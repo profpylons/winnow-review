@@ -65,6 +65,17 @@ def test_describe():
     assert Basket().describe() == "basket"
 `
 
+const rateTests = `from app.tax import rate, total
+
+
+def test_rate():
+    assert rate("uk") == 0.2
+
+
+def test_total():
+    assert total(10, "uk") == 12
+`
+
 let server: Awaited<ReturnType<typeof createApp>>
 let graphs: Record<string, FunctionGraph>
 let added: FileGraphs['added']
@@ -75,7 +86,7 @@ beforeAll(async () => {
   git(root, 'init', '-q', '-b', 'main')
   commit(root, 'base', { '.gitignore': '.venv\n', 'app/__init__.py': '', 'app/tax.py': tax(''), 'tests/test_cart.py': tests })
   git(root, 'checkout', '-q', '-b', 'feature')
-  commit(root, 'change', { 'app/tax.py': tax('# v2') })
+  commit(root, 'change', { 'app/tax.py': tax('# v2'), 'tests/test_rate.py': rateTests })
   // An installed library, as a virtualenv holds it.
   const lib = join(root, '.venv', 'lib', 'python3.12', 'site-packages', 'fancylib')
   mkdirSync(lib, { recursive: true })
@@ -132,6 +143,14 @@ describe('call graph', () => {
 
   it('spans a called function from its def to its last line, so its card unfolds whole', () => {
     expect(graphs.total.nodes.find((n) => n.name === 'rate')).toMatchObject({ kind: 'callee', line: 4, end: 5 })
+  })
+
+  it('cuts each changed function a test file reaches to that file\'s tests, for Tests → code', async () => {
+    const res = (await (await server.request('/api/plugins/callgraph/graphs?tests=tests/test_rate.py')).json()) as FileGraphs
+    const cut = Object.fromEntries(res.functions.map((g) => [g.name, g]))
+    expect(Object.keys(cut)).toEqual(['rate', 'total'])
+    expect(testsOf(cut.rate)).toEqual(['test_rate', 'test_total'])
+    expect(cut.rate.edges.find((e) => nameOf(cut.rate, e.from) === 'total')!.tests).toBe(1)
   })
 
   it('serves only changed Python files of the review', async () => {
