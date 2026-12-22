@@ -1,7 +1,33 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, type CSSProperties } from 'react'
 import type { FileGraphs, FunctionGraph } from '../../core/callgraph'
 import type { ViewContext } from '../../view'
 import { Board } from './Board'
+
+const PUNS = ['Tossing your code to the wind…', 'Letting the chaff blow away…', 'Following the grain from tests to change…', 'Threshing the call graph…']
+
+/** The wait for pyright: grain tossed from a winnowing basket falls back, chaff blows away. */
+function Winnowing() {
+  const [n, setN] = useState(0)
+  useEffect(() => {
+    const timer = setInterval(() => setN((i) => i + 1), 3000)
+    return () => clearInterval(timer)
+  }, [])
+  return (
+    <div className="cg cg-wait">
+      <div className="cg-basket" aria-hidden="true">
+        {[0, 1, 2, 3, 4, 5, 6].map((i) => (
+          <i key={i} className={i % 2 ? 'cg-chaff' : 'cg-grain'} style={{ '--i': i } as CSSProperties} />
+        ))}
+      </div>
+      <p className="cg-pun" aria-hidden="true">
+        {PUNS[n % PUNS.length]}
+      </p>
+      <p className="cg-muted" role="status">
+        pyright is reading the repository and following each changed function.
+      </p>
+    </div>
+  )
+}
 
 const fileOf = (g: FunctionGraph) => g.nodes.find((n) => n.id === g.id)?.path?.split('/').pop()
 
@@ -33,7 +59,7 @@ export function CallGraphView({ context }: { context: ViewContext }) {
   }, [path, role, reloaded])
 
   if (!path) return <p className="cg-status">Pick a changed Python file.</p>
-  if (graphs === undefined) return <p className="cg-status">Reading the repository with pyright…</p>
+  if (graphs === undefined) return <Winnowing />
   if (typeof graphs === 'string') return <p className="cg-status">{graphs}</p>
   if (!graphs.functions.length) return <p className="cg-status">{fromTests ? 'No test in this file reaches a changed function.' : 'No changed function in this file.'}</p>
   const graph = graphs.functions.find((g) => g.id === chosen) ?? graphs.functions[0]
