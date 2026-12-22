@@ -190,10 +190,15 @@ export class CallGraphs {
       for (let i = 1; i < ids.length; i++)
         edge(ids[i - 1], ids[i], 1, overrides.includes(path[i - 1]) ? { override: true } : at[i - 1] ? { at: span(at[i - 1]!) } : {})
     }
+    // A call hierarchy item spans only the function's name; its document symbol spans the body.
+    const whole = async (s: CallItem) => {
+      const symbol = enclosing(await this.symbolsOf(s.uri), s.selectionRange.start.line)
+      return symbol && this.idOf(symbol) === this.idOf(s) ? symbol : s
+    }
     for (const [from, to, at] of await this.walkDown(fn)) {
-      const source = this.idOf(from) === id ? id : node(from, 'callee')
+      const source = this.idOf(from) === id ? id : node(await whole(from), 'callee')
       const name = library(to.uri)
-      if (this.rel(to.uri)) edge(source, node(to, 'callee'), 0, { at: span(at) })
+      if (this.rel(to.uri)) edge(source, node(await whole(to), 'callee'), 0, { at: span(at) })
       else if (name) {
         nodes.set(`library:${name}`, { id: `library:${name}`, name, kind: 'library' })
         edge(source, `library:${name}`, 0, { at: span(at), call: to.name })

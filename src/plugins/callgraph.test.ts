@@ -15,7 +15,7 @@ def rate(region):
 
 
 def total(amount, region):
-    return amount * (1 + rate(region))
+    return amount * (1 + rate(region)) ${version}
 
 
 def unused():
@@ -128,6 +128,10 @@ describe('call graph', () => {
     expect(toRate.at).toEqual({ line: 9, character: 25, length: 4 })
     expect(graphs['Cart.label'].edges.filter((e) => e.call).map((e) => e.call)).toEqual(['fancy'])
     expect(added['app/tax.py']).toContain(5)
+  })
+
+  it('spans a called function from its def to its last line, so its card unfolds whole', () => {
+    expect(graphs.total.nodes.find((n) => n.name === 'rate')).toMatchObject({ kind: 'callee', line: 4, end: 5 })
   })
 
   it('serves only changed Python files of the review', async () => {
