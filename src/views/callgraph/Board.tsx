@@ -307,7 +307,9 @@ function Card({ node, full, tokens, added, anchors, on, onToggle, onOpen }: Card
           {node.path}:{node.line} ↗
         </button>
       </div>
-      <div className="cg-codebox cg-code">{tokens ? rows : <div className="cg-fold">Reading…</div>}</div>
+      <div className="cg-codebox cg-code">
+        <div className="cg-lines">{tokens ? rows : <div className="cg-fold">Reading…</div>}</div>
+      </div>
     </div>
   )
 }
