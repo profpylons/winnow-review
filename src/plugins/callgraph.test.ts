@@ -1,11 +1,11 @@
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { beforeAll, describe, expect, it } from 'vitest'
-import type { FunctionGraph } from '../core/callgraph'
-import { createApp } from './api'
-import { loadPlugins } from './config'
-import { Repo } from './git'
-import { commit, git, isolateGit, tmp } from './test-fixtures'
+import type { FileGraphs, FunctionGraph } from '../core/callgraph'
+import { createApp } from '../server/api'
+import { loadPlugins } from '../server/config'
+import { Repo } from '../server/git'
+import { commit, git, isolateGit, tmp } from '../server/test-fixtures'
 
 const tax = (version: string) => `from fancylib import fancy
 
@@ -67,6 +67,7 @@ def test_describe():
 
 let server: Awaited<ReturnType<typeof createApp>>
 let graphs: Record<string, FunctionGraph>
+let added: FileGraphs['added']
 
 beforeAll(async () => {
   isolateGit()
@@ -82,8 +83,9 @@ beforeAll(async () => {
 
   const repo = await Repo.open(root)
   server = await createApp({ repo, plugins: await loadPlugins(root), arg: 'main...feature', name: 'acme/shop', clientDir: root })
-  const res = await server.request('/api/callgraph?path=app/tax.py')
-  graphs = Object.fromEntries(((await res.json()) as FunctionGraph[]).map((g) => [g.name, g]))
+  const res = (await (await server.request('/api/plugins/callgraph/graphs?path=app/tax.py')).json()) as FileGraphs
+  graphs = Object.fromEntries(res.functions.map((g) => [g.name, g]))
+  added = res.added
 }, 60_000)
 
 const testsOf = (g: FunctionGraph) => g.nodes.filter((n) => n.kind === 'test').map((n) => n.name).sort()
@@ -121,7 +123,14 @@ describe('call graph', () => {
     expect(graphs['Cart.label'].nodes.filter((n) => n.kind === 'library').map((n) => n.name)).toEqual(['fancylib'])
   })
 
+  it('places each step at the use that makes it, names each library call, and marks the lines the change adds', () => {
+    const toRate = graphs.rate.edges.find((e) => nameOf(graphs.rate, e.from) === 'total')!
+    expect(toRate.at).toEqual({ line: 9, character: 25, length: 4 })
+    expect(graphs['Cart.label'].edges.filter((e) => e.call).map((e) => e.call)).toEqual(['fancy'])
+    expect(added['app/tax.py']).toContain(5)
+  })
+
   it('serves only changed Python files of the review', async () => {
-    expect((await server.request('/api/callgraph?path=tests/test_cart.py')).status).toBe(404)
+    expect((await server.request('/api/plugins/callgraph/graphs?path=tests/test_cart.py')).status).toBe(404)
   })
 })

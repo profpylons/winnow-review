@@ -9,7 +9,7 @@ import { jira } from './tools/winnow-jira.js'
 export default { plugins: [jira()] }
 ```
 
-Types are in `winnow-review/plugin` (`src/plugin.ts`).
+Types are in `winnow-review/plugin` (`src/plugin.ts`) and, for a view's module, `winnow-review/view` (`src/view.ts`).
 
 ## Diff source
 
@@ -123,10 +123,10 @@ The view's entry in `views`:
 |---|---|
 | `id` | names the view in strategies; an earlier plugin's view replaces a later one's with the same id |
 | `title` | its label on the view switcher |
-| `module` | path or `file:` URL of the view's ES module |
+| `module` | the view's ES module: a `file:` URL, or a path from the repository root |
 | `strategies` | optional: ids of strategies to offer it in, after their own views |
 | `files` | optional: a glob; the view is offered only while the file in view matches |
-| `options` | optional: handed to the view as `context.options` |
+| `options` | optional: JSON handed to the view as `context.options` |
 
 `mount(element, context)` is called when the view is shown, `update(context)` whenever the context changes, and `unmount()` when the view goes. The context:
 

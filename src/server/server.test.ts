@@ -83,6 +83,32 @@ describe('config', () => {
     expect(sourceFor(plugins, 'demo')?.name).toBe('demo')
     expect(sourceFor(plugins, '12')?.name).toBe('github')
   })
+
+  it("serves a plugin's view and answers its routes for the review, replacing a built-in's view and routes", async () => {
+    const root = tmp()
+    git(root, 'init', '-q', '-b', 'main')
+    const config = `export default { plugins: [{
+      name: 'todos',
+      views: [{ id: 'todos', title: 'TODOs', module: 'tools/todos-view.js', strategies: ['files'] }, { id: 'callgraph', title: 'Mine', module: 'tools/todos-view.js' }],
+      async handle({ path, query, repo, changeSet }) {
+        if (path !== 'list') throw Object.assign(new Error('No such route'), { status: 404 })
+        return (await repo.read(changeSet.head, query.path)).split('\\n').filter((line) => line.includes('TODO'))
+      },
+    }, { name: 'callgraph', handle: async () => 'mine' }] }\n`
+    commit(root, 'base', { 'a.ts': 'a\n', 'winnow.config.js': config, 'tools/todos-view.js': 'export function mount() {}\n' })
+    git(root, 'checkout', '-q', '-b', 'feature')
+    commit(root, 'todo', { 'a.ts': 'a\n// TODO tidy\n' })
+    const server = await createApp({ repo: await Repo.open(root), plugins: await loadPlugins(root), arg: 'main...feature', name: 'acme/shop', clientDir: root })
+
+    const { views } = await (await server.request('/api/changeset')).json()
+    expect(views.filter((v: { plugin: string }) => v.plugin === 'todos').map((v: { id: string; title: string }) => `${v.id}: ${v.title}`)).toEqual(['todos: TODOs', 'callgraph: Mine'])
+    const module = await server.request('/plugins/todos.js')
+    expect(module.headers.get('content-type')).toMatch(/javascript/)
+    expect(await module.text()).toBe('export function mount() {}\n')
+    expect(await (await server.request('/api/plugins/todos/list?path=a.ts')).json()).toEqual(['// TODO tidy'])
+    expect((await server.request('/api/plugins/todos/nope')).status).toBe(404)
+    expect(await (await server.request('/api/plugins/callgraph/graphs')).json()).toBe('mine')
+  })
 })
 
 describe('test pairing', () => {

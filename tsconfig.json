@@ -11,5 +11,5 @@
     "skipLibCheck": true,
     "verbatimModuleSyntax": true
   },
-  "include": ["src/client", "src/core"]
+  "include": ["src/client", "src/core", "src/views", "src/view.ts"]
 }

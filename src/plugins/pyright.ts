@@ -4,15 +4,13 @@ import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join, relative } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import type { FunctionGraph, GraphEdge, GraphNode } from '../core/callgraph.js'
+import type { FunctionGraph, GraphEdge, GraphNode, Span } from '../core/callgraph.js'
 import { WORKTREE } from '../core/changeset.js'
-import { python } from '../plugins/python.js'
-import type { Repo } from './git.js'
-import { startServer, type LanguageServer } from './lsp.js'
+import type { Repo } from '../server/git.js'
+import { startServer, type LanguageServer } from '../server/lsp.js'
+import { python } from './python.js'
 
 const LANGSERVER = createRequire(import.meta.url).resolve('pyright/langserver.index.js')
-const DEPTH = 6 // steps from a changed function up towards tests
-const CALL_DEPTH = 2 // levels of calls shown below it
 const SCAN_TIMEOUT = 120_000
 const FUNCTION = new Set([6, 9, 12]) // LSP symbol kinds: method, constructor, function
 const CLASS = 5
@@ -41,6 +39,7 @@ interface Symbol extends DocumentSymbol {
 interface CallItem {
   name: string
   uri: string
+  range: Range
   selectionRange: Range
 }
 type Located = { uri: string; range?: Range; targetUri?: string; targetSelectionRange?: Range }
@@ -49,6 +48,7 @@ type Located = { uri: string; range?: Range; targetUri?: string; targetSelection
 interface Step {
   search: Symbol
   path: Symbol[]
+  at: (Range | undefined)[] // where each symbol on the path uses the next
   overrides: Symbol[] // base methods on the path, each reached in place of the override below it
 }
 
@@ -68,8 +68,10 @@ function withUri(uri: string, symbols: DocumentSymbol[], parent?: Symbol): Symbo
   })
 }
 
-/** Lines of the new side a diff adds or removes at: removed lines count where they were. */
-export function changedLines(diff: string): number[] {
+const span = (r: Range): Span => ({ line: r.start.line + 1, character: r.start.character, length: r.end.line === r.start.line ? r.end.character - r.start.character : 0 })
+
+/** Lines of the new side a diff adds, and with `removals` the places it removes lines at. */
+export function changedLines(diff: string, { removals = true } = {}): number[] {
   const lines = new Set<number>()
   let next = 0
   for (const line of diff.split('\n')) {
@@ -77,7 +79,7 @@ export function changedLines(diff: string): number[] {
     if (hunk) next = Number(hunk[1])
     else if (!next || line.startsWith('\\')) continue
     else if (line.startsWith('+')) lines.add(next++)
-    else if (line.startsWith('-')) lines.add(next)
+    else if (line.startsWith('-')) removals && lines.add(next)
     else next++
   }
   return [...lines]
@@ -95,6 +97,11 @@ function library(uri: string): string | undefined {
   return /site-packages\/([^/]+)/.exec(path)?.[1] ?? /typeshed[^/]*\/stubs\/([^/]+)/.exec(path)?.[1]
 }
 
+export interface Limits {
+  depth: number // steps followed up from a changed function towards tests
+  callDepth: number // levels of calls shown below it
+}
+
 const running = new Set<CallGraphs>()
 process.once('exit', () => running.forEach((graphs) => graphs.close()))
 
@@ -107,9 +114,10 @@ export class CallGraphs {
     private server: LanguageServer,
     private root: string,
     private exported: boolean,
+    private limits: Limits,
   ) {}
 
-  static async open(repo: Repo, head: string): Promise<CallGraphs> {
+  static async open(repo: Repo, head: string, limits: Limits): Promise<CallGraphs> {
     const exported = head !== WORKTREE
     const root = exported ? await mkdtemp(join(tmpdir(), 'winnow-pyright-')) : repo.root
     if (exported) await repo.export(head, root)
@@ -122,7 +130,7 @@ export class CallGraphs {
       // Until pyright has found the workspace's files, references search only open ones and come back empty.
       log: (message) => /Found \d+ source files?|No source files found/.test(message) && scanned(),
     })
-    const graphs = new CallGraphs(server, root, exported)
+    const graphs = new CallGraphs(server, root, exported, limits)
     running.add(graphs)
     const rootUri = pathToFileURL(root).href
     await server.request('initialize', {
@@ -164,27 +172,32 @@ export class CallGraphs {
     const edges = new Map<string, GraphEdge>()
     const node = (s: CallItem | Symbol, kind: GraphNode['kind']) => {
       const id = this.idOf(s)
-      if (!nodes.has(id)) nodes.set(id, { id, name: 'children' in s ? nameOf(s) : s.name, path: this.rel(s.uri), line: s.selectionRange.start.line + 1, kind })
+      if (!nodes.has(id))
+        nodes.set(id, { id, name: 'children' in s ? nameOf(s) : s.name, path: this.rel(s.uri), line: s.selectionRange.start.line + 1, end: s.range.end.line + 1, kind })
       return id
     }
-    const edge = (from: string, to: string, tests: number, override = false) => {
-      const e = edges.get(`${from}\n${to}`) ?? { from, to, tests: 0, ...(override ? { override } : {}) }
+    const edge = (from: string, to: string, tests: number, more: Pick<GraphEdge, 'at' | 'call' | 'override'>) => {
+      const key = `${from}\n${to}\n${tests ? '' : `${more.at?.line}:${more.call}`}`
+      const e = edges.get(key) ?? { from, to, tests: 0, ...more }
       e.tests += tests
-      edges.set(`${from}\n${to}`, e)
+      edges.set(key, e)
     }
 
     const id = node(fn, 'changed')
     const { reached, open } = await this.walkUp(fn)
-    for (const { path, overrides } of reached) {
+    for (const { path, at, overrides } of reached) {
       const ids = path.map((s, i) => (i === path.length - 1 ? id : node(s, i === 0 ? 'test' : 'step')))
-      for (let i = 1; i < ids.length; i++) edge(ids[i - 1], ids[i], 1, overrides.includes(path[i - 1]))
+      for (let i = 1; i < ids.length; i++)
+        edge(ids[i - 1], ids[i], 1, overrides.includes(path[i - 1]) ? { override: true } : at[i - 1] ? { at: span(at[i - 1]!) } : {})
     }
-    for (const [from, to] of await this.walkDown(fn)) {
+    for (const [from, to, at] of await this.walkDown(fn)) {
       const source = this.idOf(from) === id ? id : node(from, 'callee')
-      if (typeof to === 'string') {
-        nodes.set(`library:${to}`, { id: `library:${to}`, name: to, kind: 'library' })
-        edge(source, `library:${to}`, 0)
-      } else edge(source, node(to, 'callee'), 0)
+      const name = library(to.uri)
+      if (this.rel(to.uri)) edge(source, node(to, 'callee'), 0, { at: span(at) })
+      else if (name) {
+        nodes.set(`library:${name}`, { id: `library:${name}`, name, kind: 'library' })
+        edge(source, `library:${name}`, 0, { at: span(at), call: to.name })
+      }
     }
     return { id, name: nameOf(fn), line: fn.selectionRange.start.line + 1, tests: reached.length, nodes: [...nodes.values()], edges: [...edges.values()], open }
   }
@@ -192,27 +205,27 @@ export class CallGraphs {
   // Breadth first, so each test keeps its shortest path. Any use counts, not only calls: a method handed to a task group runs too.
   private async walkUp(fn: Symbol) {
     const reached = new Map<string, Step>()
-    let frontier: Step[] = [{ search: fn, path: [fn], overrides: [] }]
-    if (fn.name === '__init__' && fn.parent?.kind === CLASS) frontier.push({ search: fn.parent, path: [fn], overrides: [] })
+    let frontier: Step[] = [{ search: fn, path: [fn], at: [], overrides: [] }]
+    if (fn.name === '__init__' && fn.parent?.kind === CLASS) frontier.push({ search: fn.parent, path: [fn], at: [], overrides: [] })
     else if (fn.kind === METHOD && fn.parent?.kind === CLASS)
-      for (const base of await this.overridden(fn.parent, fn.name, new Set())) frontier.push({ search: base, path: [base, fn], overrides: [base] })
+      for (const base of await this.overridden(fn.parent, fn.name, new Set())) frontier.push({ search: base, path: [base, fn], at: [undefined], overrides: [base] })
     const seen = new Set(frontier.map((s) => key(s.search)))
-    for (let depth = 0; depth < DEPTH && frontier.length; depth++) {
+    for (let depth = 0; depth < this.limits.depth && frontier.length; depth++) {
       const next: Step[] = []
       for (const step of frontier) {
-        for (const user of await this.usersOf(step.search)) {
-          const path = [user, ...step.path]
+        for (const { user, at } of await this.usersOf(step.search)) {
+          const found = { path: [user, ...step.path], at: [at, ...step.at], overrides: step.overrides }
           if (this.isTest(user)) {
-            if (!reached.has(key(user))) reached.set(key(user), { search: user, path, overrides: step.overrides })
+            if (!reached.has(key(user))) reached.set(key(user), { search: user, ...found })
             continue
           }
           if (seen.has(key(user))) continue
           seen.add(key(user))
-          next.push({ search: user, path, overrides: step.overrides })
+          next.push({ search: user, ...found })
           // Constructing the class is how a constructor is used.
           if (user.name === '__init__' && user.parent?.kind === CLASS && !seen.has(key(user.parent))) {
             seen.add(key(user.parent))
-            next.push({ search: user.parent, path, overrides: step.overrides })
+            next.push({ search: user.parent, ...found })
           }
         }
       }
@@ -222,18 +235,18 @@ export class CallGraphs {
   }
 
   // Functions that use `symbol`. Uses outside any function, such as imports, lead nowhere and are left out.
-  private async usersOf(symbol: Symbol): Promise<Symbol[]> {
+  private async usersOf(symbol: Symbol): Promise<{ user: Symbol; at: Range }[]> {
     const refs =
       (await this.server.request<Located[] | null>('textDocument/references', {
         textDocument: { uri: symbol.uri },
         position: symbol.selectionRange.start,
         context: { includeDeclaration: false },
       })) ?? []
-    const users = new Map<string, Symbol>()
+    const users = new Map<string, { user: Symbol; at: Range }>()
     for (const ref of refs) {
       if (!this.rel(ref.uri)) continue
       const user = enclosing(await this.symbolsOf(ref.uri), ref.range!.start.line)
-      if (user && key(user) !== key(symbol)) users.set(key(user), user)
+      if (user && key(user) !== key(symbol) && !users.has(key(user))) users.set(key(user), { user, at: ref.range! })
     }
     return [...users.values()]
   }
@@ -261,23 +274,19 @@ export class CallGraphs {
     return found
   }
 
-  // What `fn` calls, two levels down; calls leaving the repository end at their library.
-  private async walkDown(fn: Symbol): Promise<[CallItem, CallItem | string][]> {
+  // Each call `fn` makes, two levels down, with where it is made; calls leaving the repository end there.
+  private async walkDown(fn: Symbol): Promise<[CallItem, CallItem, Range][]> {
     const [item] = (await this.server.request<CallItem[] | null>('textDocument/prepareCallHierarchy', { textDocument: { uri: fn.uri }, position: fn.selectionRange.start })) ?? []
-    const calls: [CallItem, CallItem | string][] = []
+    const calls: [CallItem, CallItem, Range][] = []
     if (!item) return calls
     const seen = new Set([key(item)])
     let frontier = [item]
-    for (let depth = 0; depth < CALL_DEPTH; depth++) {
+    for (let depth = 0; depth < this.limits.callDepth; depth++) {
       const next: CallItem[] = []
       for (const from of frontier) {
-        for (const { to } of (await this.server.request<{ to: CallItem }[] | null>('callHierarchy/outgoingCalls', { item: from })) ?? []) {
-          if (!this.rel(to.uri)) {
-            const name = library(to.uri)
-            if (name) calls.push([from, name])
-            continue
-          }
-          calls.push([from, to])
+        for (const { to, fromRanges } of (await this.server.request<{ to: CallItem; fromRanges: Range[] }[] | null>('callHierarchy/outgoingCalls', { item: from })) ?? []) {
+          for (const at of fromRanges) calls.push([from, to, at])
+          if (!this.rel(to.uri)) continue
           if (!seen.has(key(to))) {
             seen.add(key(to))
             next.push(to)

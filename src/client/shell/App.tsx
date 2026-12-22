@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { WORKTREE } from '../../core/changeset'
 import type { Draft } from '../../core/feedback'
 import { progress } from '../../core/progress'
-import { isShown, type ShowOnly } from '../../core/rules'
+import { isShown, matches, type ShowOnly } from '../../core/rules'
 import { NAVIGATORS, type Detail, type Focus, type NavData, type NavItem, type Range, type SequenceNavigator } from '../navigators'
 import { Sequence } from '../navigators/Sequence'
 import { Tree } from '../navigators/Tree'
@@ -16,6 +16,7 @@ import { useChangeSet, useDrafts, useFilesFor, useMarks, usePairs, useStoredStat
 import { strategiesFor } from '../strategies'
 import type { Feedback, Meta } from '../viewers/Diff'
 import { VIEWERS } from '../viewers'
+import { PluginView } from '../viewers/Plugin'
 import { WorkerPool } from '../viewers/WorkerPool'
 import { ChangeMap } from './ChangeMap'
 import { Stats } from './Stats'
@@ -43,6 +44,7 @@ export function App() {
   const [folders, setFolders] = useUrlState('only')
   const [query, setQuery] = useUrlState('q')
   const [current, setCurrent] = useUrlState('f')
+  const [viewParam, setViewParam] = useUrlState('v')
   const [panelOpen, setPanelOpen] = useStoredState('panelOpen', true)
   const [panelWidth, setPanelWidth] = useStoredState('panelWidth', 260)
   const [diffStyle, setDiffStyle] = useStoredState<'unified' | 'split'>('diffStyle', 'unified')
@@ -54,7 +56,7 @@ export function App() {
 
   const pairs = usePairs(changeSet)
   const navData: NavData = useMemo(() => ({ pairs }), [pairs])
-  const strategies = useMemo(() => (changeSet ? strategiesFor(changeSet, changeSet.strategies, navData) : []), [changeSet, navData])
+  const strategies = useMemo(() => (changeSet ? strategiesFor(changeSet, navData) : []), [changeSet, navData])
   const strategy =
     strategies.find((s) => s.id === strategyId) ?? strategies.find((s) => s.id === 'stack') ?? strategies[0] ?? { id: '', title: '', navigation: [], review: ['diff'] }
   const showOnly: ShowOnly = useMemo(() => ({ folders: folders ? folders.split(',') : [], query }), [folders, query])
@@ -197,7 +199,15 @@ export function App() {
       onToggleDetails={() => toggleDetails(p)}
     />
   )
-  const Viewer = VIEWERS[strategy.review[0]].Component
+  // A plugin's view is offered only while the file in view matches its glob; the first view offered is the default.
+  const inView = focus?.selected ?? current
+  const pluginView = (id: string) => changeSet.views.find((v) => v.id === id)
+  const offered = strategy.review.filter((id) => {
+    const glob = pluginView(id)?.files
+    return !glob || (!!inView && matches(glob, inView))
+  })
+  const active = offered.includes(viewParam) ? viewParam : offered[0]
+  const Viewer = VIEWERS[active]?.Component
 
   return (
     <WorkerPool>
@@ -278,29 +288,53 @@ export function App() {
                 </button>
               </span>
             )}
-            <span className="segmented">
-              <button type="button" aria-pressed={diffStyle === 'unified'} onClick={() => setDiffStyle('unified')}>
-                Inline
-              </button>
-              <button type="button" aria-pressed={diffStyle === 'split'} onClick={() => setDiffStyle('split')}>
-                Side by side
-              </button>
-            </span>
+            {offered.length > 1 && (
+              <span className="segmented" role="group" aria-label="View">
+                {offered.map((id) => (
+                  <button key={id} type="button" aria-pressed={id === active} onClick={() => setViewParam(id === offered[0] ? '' : id)}>
+                    {VIEWERS[id]?.title ?? pluginView(id)!.title}
+                  </button>
+                ))}
+              </span>
+            )}
+            {Viewer && (
+              <span className="segmented">
+                <button type="button" aria-pressed={diffStyle === 'unified'} onClick={() => setDiffStyle('unified')}>
+                  Inline
+                </button>
+                <button type="button" aria-pressed={diffStyle === 'split'} onClick={() => setDiffStyle('split')}>
+                  Side by side
+                </button>
+              </span>
+            )}
           </div>
-          <Viewer
-            focus={focus}
-            onCurrent={(path) => path !== current && setCurrent(path)}
-            ref={viewer}
-            files={shown}
-            details={detailsHidden ? [] : details}
-            openDetails={openDetails}
-            onToggleDetail={(id) => setOpenDetails((open) => new Set(open.has(id) ? [...open].filter((x) => x !== id) : [...open, id]))}
-            onCloseDetails={() => setDetailsHidden(true)}
-            diffStyle={diffStyle}
-            scope={scope}
-            feedback={feedback}
-            onMark={(f, reviewed, from) => markFiles([f], reviewed, from)}
-          />
+          {Viewer ? (
+            <Viewer
+              focus={focus}
+              onCurrent={(path) => path !== current && setCurrent(path)}
+              ref={viewer}
+              files={shown}
+              details={detailsHidden ? [] : details}
+              openDetails={openDetails}
+              onToggleDetail={(id) => setOpenDetails((open) => new Set(open.has(id) ? [...open].filter((x) => x !== id) : [...open, id]))}
+              onCloseDetails={() => setDetailsHidden(true)}
+              diffStyle={diffStyle}
+              scope={scope}
+              feedback={feedback}
+              onMark={(f, reviewed, from) => markFiles([f], reviewed, from)}
+            />
+          ) : (
+            <PluginView
+              view={pluginView(active)!}
+              context={{
+                path: inView || undefined,
+                role: focus?.role,
+                partners: focus?.partners ?? [],
+                files: shown.map((f) => ({ path: f.path, added: f.added, removed: f.removed, reviewed: f.reviewed })),
+                open,
+              }}
+            />
+          )}
         </main>
       </div>
       <Toasts toasts={toasts} onDismiss={dismiss} />

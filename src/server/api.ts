@@ -1,16 +1,16 @@
-import { join } from 'node:path'
+import { readFile } from 'node:fs/promises'
+import { isAbsolute, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { serveStatic } from '@hono/node-server/serve-static'
 import { Hono } from 'hono'
 import { streamSSE } from 'hono/streaming'
 import { revisionsOf, WORKTREE, type ChangeSet } from '../core/changeset.js'
-import type { FunctionGraph } from '../core/callgraph.js'
 import type { Draft, Placement, Thread, Verdict } from '../core/feedback.js'
 import type { Marks } from '../core/marks.js'
 import { classify } from '../core/classify.js'
 import { pairTests, type Pairing } from '../core/pairing.js'
 import { AddressError, argFor } from '../core/url.js'
-import type { Plugin } from '../plugin.js'
-import { CallGraphs, changedLines } from './callgraph.js'
+import type { Plugin, View } from '../plugin.js'
 import { sourceFor } from './config.js'
 import { placeDraft, pullRequests, submit, suggestionsPatch, threadsIn, Unplaced } from './feedback.js'
 import type { Repo } from './git.js'
@@ -29,11 +29,11 @@ interface Review {
   reload(): Promise<void>
   reloading?: Promise<void>
   served: boolean // a page has loaded it since it was last loaded
+  version: number // counts reloads that changed it, for plugins' caches
   listeners: Set<(event: 'change' | 'threads') => void>
   threads?: Promise<Thread[]>
   files?: Promise<string[]> // every file at head
   pairs?: Promise<Pairs>
-  callGraphs?: Map<string, Promise<FunctionGraph[]>> // by changed file
 }
 
 interface Pairs {
@@ -63,6 +63,7 @@ export async function createApp({ repo, plugins, arg, name, clientDir }: Options
         const r: Review = {
           changeSet,
           served: false,
+          version: 0,
           listeners: new Set(),
           reload: () =>
             (r.reloading ??= source
@@ -71,11 +72,9 @@ export async function createApp({ repo, plugins, arg, name, clientDir }: Options
                 const same = next.base === r.changeSet.base && next.head === r.changeSet.head && next.head !== WORKTREE
                 r.changeSet = next
                 r.threads = undefined
-                if (!same) r.files = r.pairs = r.callGraphs = undefined
-                // The working tree moved under pyright, which reads it in place.
-                if (next.head === WORKTREE) {
-                  void callGraphs.get(WORKTREE)?.then((g) => g.close(), () => {})
-                  callGraphs.delete(WORKTREE)
+                if (!same) {
+                  r.files = r.pairs = undefined
+                  r.version++
                 }
                 r.listeners.forEach((notify) => notify(same ? 'threads' : 'change'))
               })
@@ -103,17 +102,10 @@ export async function createApp({ repo, plugins, arg, name, clientDir }: Options
     r.threads.catch(() => (r.threads = undefined))
     return r.threads
   }
-  // One pyright per revision, started on the first call graph asked for.
-  const callGraphs = new Map<string, Promise<CallGraphs>>()
-  const callGraphsAt = (head: string) => {
-    let graphs = callGraphs.get(head)
-    if (!graphs) {
-      graphs = CallGraphs.open(repo, head)
-      callGraphs.set(head, graphs)
-      graphs.catch(() => callGraphs.delete(head))
-    }
-    return graphs
-  }
+  // An earlier plugin's view replaces a later one's with the same id.
+  const views = new Map<string, { plugin: string; view: View }>()
+  for (const plugin of plugins) for (const view of plugin.views ?? []) if (!views.has(view.id)) views.set(view.id, { plugin: plugin.name, view })
+  const viewList = [...views.values()].map(({ plugin, view: { id, title, strategies = [], files, options } }) => ({ id, title, plugin, strategies, files, options }))
   // Hosts are slow to ask, and their answers here do not change while the server runs.
   const rendered = new Map<string, Promise<string>>()
   let emoji: Promise<Record<string, string>> | undefined
@@ -148,7 +140,7 @@ export async function createApp({ repo, plugins, arg, name, clientDir }: Options
       const r = c.get('review')
       if (c.req.query('fresh') !== undefined && r.served) r.reload().catch(reloadFailed)
       r.served = true
-      return c.json({ ...r.changeSet, strategies, canSubmit: !!host(r) })
+      return c.json({ ...r.changeSet, strategies, views: viewList, canSubmit: !!host(r) })
     })
     .get('/api/diff', async (c) => {
       const { base, head } = c.req.query()
@@ -164,19 +156,21 @@ export async function createApp({ repo, plugins, arg, name, clientDir }: Options
       if (!path || !(await files).includes(path)) return c.text('Not a file of this review', 404)
       return c.text((await repo.readMany(rev, [path])).get(path) ?? '')
     })
-    .get('/api/callgraph', async (c) => {
+    .on(['GET', 'POST'], '/api/plugins/:name/*', async (c) => {
+      const name = c.req.param('name')
+      const plugin = plugins.find((p) => p.name === name && p.handle)
+      if (!plugin) return c.text(`No plugin ${name} answers requests`, 404)
       const r = c.get('review')
-      const path = c.req.query('path') ?? ''
-      const { base, head } = r.changeSet
-      if (!path.endsWith('.py') || !(await repo.changedFiles(base, head)).includes(path)) return c.text('Not a changed Python file of this review', 404)
-      r.callGraphs ??= new Map()
-      let graphs = r.callGraphs.get(path)
-      if (!graphs) {
-        graphs = (async () => (await callGraphsAt(head)).graphs(path, changedLines(await repo.diff(base, head, path))))()
-        r.callGraphs.set(path, graphs)
-        graphs.catch(() => r.callGraphs?.delete(path))
+      const { review: _, ...query } = c.req.query() as Record<string, string>
+      const body = c.req.method === 'POST' ? await c.req.json().catch(() => undefined) : undefined
+      try {
+        const path = c.req.path.slice(`/api/plugins/${name}/`.length)
+        return c.json((await plugin.handle!({ path, query, body, repo, changeSet: r.changeSet, version: r.version })) ?? null)
+      } catch (e) {
+        const status = (e as { status?: number }).status
+        if (status) return c.text((e as Error).message, status as 404)
+        throw e
       }
-      return c.json(await graphs)
     })
     .get('/api/marks', async (c) => c.json(await state.marks(c.get('review').changeSet)))
     .put('/api/marks', async (c) => (await state.saveMarks(c.get('review').changeSet, await c.req.json<Marks>()), c.body(null, 204)))
@@ -256,6 +250,14 @@ export async function createApp({ repo, plugins, arg, name, clientDir }: Options
         await new Promise<void>((done) => stream.onAbort(done))
         r.listeners.delete(notify)
       })
+    })
+    // A view's module, from wherever its plugin keeps it; a path is taken from the repository root, as config is.
+    .get('/plugins/:file{[^/]+\\.js}', async (c) => {
+      const found = views.get(c.req.param('file').slice(0, -3))
+      if (!found) return c.text('No such view', 404)
+      const { module } = found.view
+      const file = module instanceof URL || module.startsWith('file:') ? fileURLToPath(module) : isAbsolute(module) ? module : join(repo.root, module)
+      return c.body(await readFile(file, 'utf8'), 200, { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'no-cache' })
     })
     .use(
       '/*',

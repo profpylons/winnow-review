@@ -22,9 +22,10 @@ Strategies are plain data (`Strategy` in `src/core/changeset.ts`), so a config p
 
 | Layer | Where | Extended by |
 |---|---|---|
-| Data providers: diff sources | `src/plugins/`, server | `winnow.config.js` plugins |
+| Data providers: diff sources, hosts, languages, plugin routes | `src/plugins/`, server | `winnow.config.js` plugins |
 | Review model: classification, review marks, showing only (pure) | `src/core/` | — |
-| Pieces: navigators, viewers | `src/client/navigators/`, `src/client/viewers/` | registries in the repo (`NAVIGATORS`, `VIEWERS`) |
+| Pieces: navigators, built-in views | `src/client/navigators/`, `src/client/viewers/` | registries in the repo (`NAVIGATORS`, `VIEWERS`) |
+| Plugin views | an ES module each, loaded by the page (`src/client/viewers/Plugin.tsx`) | `views` of `winnow.config.js` plugins |
 | Strategies | `src/client/strategies.ts` | built-ins, plus `strategies` from plugins |
 
 A diff source turns the command-line argument into a `ChangeSet`: base, head, commits and generated-file globs. Diffs for any sub-range come from local git (`src/server/git.ts`), so GitHub's size limits don't apply and the working tree can be reviewed before a PR exists.
@@ -48,7 +49,7 @@ A diff source turns the command-line argument into a `ChangeSet`: base, head, co
 - `Language` plugins (`src/core/pairing.ts`; built in: `src/plugins/typescript.ts`, `python.ts`) say which files are tests or test support, which sources a test is named after, and what a file imports. `pairTests` pairs every test in the repository at head with the sources it is named after or imports; imports of support files (helpers in a test folder, `conftest.py`) count as the importing test's own.
 - The server reads all test and support files through one `git cat-file --batch` and caches the result per review (`/api/pairs`). Changed sources exclude tooling such as `*.config.ts`.
 - A pairing navigator's `narrow` returns a **focus**: the selected file and its partners. The paired viewer shows it as columns; the header, change map and timeline progress count the focused files in the change.
-- **Call graphs** (prototype, Python; `src/server/callgraph.ts`): one pyright language server per revision (`src/server/lsp.ts`), started on the first request, on the working tree in place or on the revision exported to a temporary folder. It waits for pyright to report its scan, since references search only the files found so far. For each function a changed line falls in, it follows references up, breadth first, to test functions (any use, so a method handed to a task group counts; a constructor is used through its class; an override is also reached through the base method it overrides, an edge marked `override`), and calls down two levels to the libraries they end in (the standard library left out). `.venv`'s site-packages are passed as search paths, read but never run. Measured on exo: every test link coverage saw run was found, at about 82% precision (branches not taken).
+- **Call graphs** (prototype, Python): the built-in `callgraph` plugin (`src/plugins/callgraph.ts`, view in `src/views/callgraph/`) runs one pyright language server per revision (`src/plugins/pyright.ts` over `src/server/lsp.ts`), started on the first request, on the working tree in place or on the revision exported to a temporary folder. It waits for pyright to report its scan, since references search only the files found so far. For each function a changed line falls in, it follows references up, breadth first, to test functions (any use, so a method handed to a task group counts; a constructor is used through its class; an override is also reached through the base method it overrides, an edge marked `override`), and calls down two levels to the libraries they end in (the standard library left out). `.venv`'s site-packages are passed as search paths, read but never run. Measured on exo: every test link coverage saw run was found, at about 82% precision (branches not taken).
 
 ## Stacks
 
@@ -79,7 +80,6 @@ One value in the shell, `current` (the address's `f=`), says which file the revi
 | `GET /api/diff?base&head` | unified diff; both must be full commit shas or `WORKTREE` |
 | `GET`/`PUT /api/marks` | the repository's review marks, with the head this change set was last saved against (`.git/winnow/state/marks.json`); a save merges |
 | `GET`/`PUT /api/drafts` | the drafts this change set shows (`.git/winnow/state/drafts.json`, see `src/server/state.ts`); a save replaces only those |
-| `GET /api/callgraph?path` | call graphs for the changed functions of a changed Python file (`src/core/callgraph.ts`) |
 | `GET /api/pairs` | test ↔ source pairs at head, with the changed sources and tests |
 | `GET /api/file?path&rev` | a file at the review's head, or at `rev` if it is one of the review's revisions (base, head, commits); only files of the review |
 | `GET /api/suggestions.patch` | open suggestions as a patch for `git apply` at the head, and the ids of those whose lines changed |
@@ -90,3 +90,5 @@ One value in the shell, `current` (the address's `f=`), says which file the revi
 | `POST /api/render` | `{ text }` → `{ html }` as the host will show it; `{}` without a host, and nothing is sent |
 | `GET /api/emoji` | the host's emoji: shortcode → image URL; `{}` without a host |
 | `POST /api/submit` | `{ verdict }`; 409 `{ unplaced }` when a comment cannot be placed |
+| `GET`/`POST /api/plugins/<name>/<path>` | a plugin's routes (`handle`), for the review; the call graph's is `graphs?path` (`src/core/callgraph.ts`) |
+| `GET /plugins/<view>.js` | a plugin view's module |

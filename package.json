@@ -22,12 +22,15 @@
     "./plugin": {
       "types": "./dist/plugin.d.ts",
       "import": "./dist/plugin.js"
+    },
+    "./view": {
+      "types": "./dist/view.d.ts"
     }
   },
   "scripts": {
     "dev": "vite",
     "serve": "tsx src/cli.ts --port 5174 --no-open",
-    "build": "vite build && tsc -p tsconfig.node.json",
+    "build": "vite build && vite build --config vite.views.config.ts && tsc -p tsconfig.node.json && tsc -p tsconfig.view.json",
     "test": "vitest run",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.node.json --noEmit",
     "prepare": "npm run build"
