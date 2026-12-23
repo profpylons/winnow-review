@@ -33,6 +33,11 @@ export function Sequence({ navigator, items, range: [from, to], placement, onSel
     >
       <span className="sequence-title">
         <strong>{navigator.title}</strong> {from === to ? from + 1 : `${from + 1}–${to + 1}`} of {items.length}
+        {ranged && to - from < items.length - 1 && (
+          <button type="button" className="all" onClick={() => onSelect([0, items.length - 1])}>
+            All
+          </button>
+        )}
       </span>
       <ol>
         {items.map((item, i) => {

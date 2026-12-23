@@ -64,7 +64,7 @@ const commits: SequenceNavigator = {
   title: 'Commits',
   shape: 'sequence',
   select: 'range',
-  initial: () => [0, 0],
+  initial: (cs) => [0, cs.commits.length - 1],
   items: (cs) => cs.commits.map((c) => ({ id: c.sha, label: c.subject, detail: short(c.sha), hasDetails: !!c.body })),
   narrow: (cs, [from, to]) => ({
     scope: { base: from === 0 ? cs.base : cs.commits[from - 1].sha, head: cs.commits[to].sha },
@@ -128,9 +128,10 @@ function paired(id: string, title: string, role: Focus['role']): SequenceNavigat
 
 const files: TreeNavigator = { id: 'files', title: 'Files', shape: 'tree' }
 
+/** Rows above every strategy, each narrowing the change set for the next and for the strategy: the stack, then its commits. */
+export const TIMELINES = [stack, commits]
+
 export const NAVIGATORS: Record<string, Navigator> = {
-  commits,
-  stack,
   'changed-sources': paired('changed-sources', 'Changed sources', 'source'),
   'changed-tests': paired('changed-tests', 'Changed tests', 'test'),
   files,

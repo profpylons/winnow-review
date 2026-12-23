@@ -57,6 +57,7 @@ button.icon { display: flex; border: 0; padding: 4px 6px; }
 .sequence .detail { font: 11px 'JetBrains Mono', ui-monospace, monospace; color: var(--muted); }
 .sequence-title { flex: none; align-self: center; color: var(--muted); white-space: nowrap; }
 .sequence-title strong { color: var(--text); }
+.sequence .sequence-title .all { display: inline; margin-left: 6px; padding: 1px 6px; border: 1px solid var(--border); border-radius: 4px; color: var(--text); font-size: 11px; }
 .sequence.timeline { padding: 8px 16px; border-bottom: 1px solid var(--border); overflow-x: auto; }
 .sequence.timeline li { flex: none; width: 220px; }
 .sequence.timeline .start { border-left: 4px solid var(--accent); }

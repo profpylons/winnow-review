@@ -1,10 +1,10 @@
 import type { CodeViewHandle } from '@pierre/diffs/react'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { WORKTREE } from '../../core/changeset'
+import { WORKTREE, type ChangeSet } from '../../core/changeset'
 import type { Draft } from '../../core/feedback'
 import { progress } from '../../core/progress'
 import { isShown, matches, type ShowOnly } from '../../core/rules'
-import { NAVIGATORS, type Detail, type Focus, type NavData, type NavItem, type Range, type SequenceNavigator } from '../navigators'
+import { NAVIGATORS, TIMELINES, type Detail, type Focus, type NavData, type NavItem, type Range, type SequenceNavigator } from '../navigators'
 import { Sequence } from '../navigators/Sequence'
 import { Tree } from '../navigators/Tree'
 import { hop } from '../parts/motion'
@@ -28,15 +28,43 @@ interface Placed {
   items: NavItem[]
   range: Range
   placement: 'panel' | 'timeline'
+  from: ChangeSet // what it narrows
 }
 
 const LOADING = ['Fetching the crop…', 'Reaping what was pushed…', 'Gathering the sheaves…', 'Bringing in the harvest…']
 
 const inFocus = (focus: Focus, path: string) => path === focus.selected || focus.partners.some((p) => p.path === path)
 
-// URL form: r=commits:0-2,stack:1-3
+// URL form: r=changed-sources:2-2
 const parseRanges = (param: string): Record<string, Range> =>
   Object.fromEntries(param.split(',').filter(Boolean).map((p) => [p.split(':')[0], p.split(':')[1].split('-').map(Number) as Range]))
+
+/**
+ * The stack and commits rows, each narrowing the change set for the next and for every strategy. A pick names its first and
+ * last items by id (a commit by 7 characters of its sha); no pick, or one no longer listed, takes the row's initial range.
+ * Details come from a row that picks less than all of it, open where it picks one.
+ */
+function timelines(changeSet: ChangeSet, picks: Record<string, string[]>) {
+  let cs = changeSet
+  const rows: Placed[] = []
+  const details: Detail[] = []
+  const opening: string[] = []
+  for (const navigator of TIMELINES) {
+    const items = navigator.items(cs, {})
+    if (items.length < 2) continue
+    const [a, b] = picks[navigator.id].map((id) => items.findIndex((x) => x.id.slice(0, 7) === id))
+    const range: Range = a >= 0 ? [a, Math.max(a, b ?? a)] : navigator.initial(cs)
+    const narrowed = navigator.narrow(cs, range, {})
+    if (range[1] - range[0] < items.length - 1) {
+      details.push(...narrowed.details)
+      if (range[0] === range[1]) opening.push(items[range[0]].id)
+    }
+    rows.push({ navigator, items, range, placement: 'timeline', from: cs })
+    const at = (sha: string) => cs.commits.findIndex((c) => c.sha === sha)
+    cs = { ...cs, ...narrowed.scope, commits: cs.commits.slice(at(narrowed.scope.base) + 1, at(narrowed.scope.head) + 1) }
+  }
+  return { cs, rows, details, opening }
+}
 
 export function App() {
   const [changeSet, error, threadsVersion] = useChangeSet()
@@ -48,6 +76,10 @@ export function App() {
   const [query, setQuery] = useUrlState('q')
   const [current, setCurrent] = useUrlState('f')
   const [viewParam, setViewParam] = useUrlState('v')
+  // The address names the pull request in view; `to` the last of a range of them.
+  const [pulled, setPulled] = useState(() => /\/pull\/(\d+)/.exec(location.pathname)?.[1] ?? '')
+  const [to, setTo] = useUrlState('to')
+  const [commitPick, setCommitPick] = useUrlState('c')
   const [panelOpen, setPanelOpen] = useStoredState('panelOpen', true)
   const [panelWidth, setPanelWidth] = useStoredState('panelWidth', 260)
   const [diffStyle, setDiffStyle] = useStoredState<'unified' | 'split'>('diffStyle', 'unified')
@@ -57,55 +89,66 @@ export function App() {
   const [detailsHidden, setDetailsHidden] = useState(false)
   const [openDetails, setOpenDetails] = useState<Set<string>>(new Set())
 
+  const timeline = useMemo(() => changeSet && timelines(changeSet, { stack: [pulled, to], commits: commitPick.split('-') }), [changeSet, pulled, to, commitPick])
+  const [inTimeline] = useFilesFor([timeline && { base: timeline.cs.base, head: timeline.cs.head }], changeSet, marks)
   const pairs = usePairs(changeSet)
-  const navData: NavData = useMemo(() => ({ pairs }), [pairs])
+  // Pairing lists keep the changed files the rows leave in.
+  const kept = inTimeline?.map((f) => f.path).join('\n')
+  const navData: NavData = useMemo(() => {
+    if (!pairs || kept === undefined) return {}
+    const paths = new Set(kept.split('\n'))
+    return { pairs: { ...pairs, sources: pairs.sources.filter((p) => paths.has(p)), tests: pairs.tests.filter((p) => paths.has(p)) } }
+  }, [pairs, kept])
   const strategies = useMemo(() => (changeSet ? strategiesFor(changeSet, navData) : []), [changeSet, navData])
-  const strategy =
-    strategies.find((s) => s.id === strategyId) ?? strategies.find((s) => s.id === 'stack') ?? strategies[0] ?? { id: '', title: '', navigation: [], review: ['diff'] }
+  const strategy = strategies.find((s) => s.id === strategyId) ?? strategies[0] ?? { id: '', title: '', navigation: [], review: ['diff'] }
   const showOnly: ShowOnly = useMemo(() => ({ folders: folders ? folders.split(',') : [], query }), [folders, query])
 
-  // Sequence navigators narrow the scope in order; the tree then navigates within it.
+  // A strategy's sequence navigators narrow what the rows leave; the tree then navigates within it.
   const { scope, details, placed, focus } = useMemo(() => {
     const ranges = parseRanges(rangeParam)
-    let scope: Scope | undefined = changeSet && { base: changeSet.base, head: changeSet.head }
+    const cs = timeline?.cs
+    let scope: Scope | undefined = cs && { base: cs.base, head: cs.head }
     let focus: Focus | undefined
-    const details: Detail[] = []
-    const placed: Placed[] = []
+    const details = [...(timeline?.details ?? [])]
+    const placed = [...(timeline?.rows ?? [])]
     for (const { navigator: id, placement = 'panel' } of strategy.navigation) {
       const navigator = NAVIGATORS[id]
-      if (!changeSet || navigator.shape !== 'sequence') continue
-      const items = navigator.items(changeSet, navData)
+      if (!cs || navigator.shape !== 'sequence') continue
+      const items = navigator.items(cs, navData)
       if (!items.length) continue
       // A one-item list opens on the current file when it lists it, so strategies agree on what is in view.
       const listed = navigator.select === 'one' && current ? items.findIndex((item) => item.id === current) : -1
-      const [from, to] = listed >= 0 ? [listed, listed] : (ranges[id] ?? navigator.initial(changeSet))
+      const [from, to] = listed >= 0 ? [listed, listed] : (ranges[id] ?? navigator.initial(cs))
       const range: Range = [Math.min(from, items.length - 1), Math.min(to, items.length - 1)]
-      const narrowed = navigator.narrow(changeSet, range, navData)
+      const narrowed = navigator.narrow(cs, range, navData)
       scope = narrowed.scope
       focus = narrowed.focus ?? focus
       details.push(...narrowed.details)
-      placed.push({ navigator, items, range, placement })
+      placed.push({ navigator, items, range, placement, from: cs })
     }
     return { scope, details, placed, focus }
-  }, [changeSet, strategy, rangeParam, navData, current])
+  }, [timeline, strategy, rangeParam, navData, current])
 
+  // The pull requests picked in a stack; the first is the one the address names.
+  const stackRow = timeline?.rows.find((p) => p.navigator.id === 'stack')
+  const pickedPRs = stackRow && changeSet?.stack?.slice(stackRow.range[0], stackRow.range[1] + 1)
+  const title = pickedPRs ? `#${pickedPRs[0].number} ${pickedPRs[0].title}` : changeSet?.title
   useEffect(() => {
-    if (changeSet) document.title = `${changeSet.title} · winnow-review`
-  }, [changeSet?.title])
+    if (title) document.title = `${title} · winnow-review`
+  }, [title])
 
   // The file in view is shared by every strategy; a pairing list's first selection sets it when nothing has.
   useEffect(() => {
     if (focus?.selected && !current) setCurrent(focus.selected)
   }, [focus?.selected])
 
-  // A single selection opens its description; a range starts collapsed.
   const detailIds = details.map((d) => d.id).join()
-  useEffect(() => setOpenDetails(new Set(details.length === 1 ? [details[0].id] : [])), [detailIds])
+  useEffect(() => setOpenDetails(new Set(timeline?.opening)), [detailIds])
 
   // Each sequence item's own scope, for the progress shown in its box.
   const itemNarrowed = useMemo(
-    () => (changeSet ? placed.flatMap((p) => p.items.map((_, i) => p.navigator.narrow(changeSet, [i, i], navData))) : []),
-    [placed, changeSet, navData],
+    () => placed.flatMap((p) => p.items.map((_, i) => p.navigator.narrow(p.from, [i, i], navData))),
+    [placed, navData],
   )
   const itemScopes = useMemo(() => itemNarrowed.map((n) => n.scope), [itemNarrowed])
   // What changed since the head the marks were last saved against; the working tree has no such head.
@@ -173,6 +216,16 @@ export function App() {
   const filtered = showOnly.folders.length > 0 || showOnly.query !== ''
   const setRange = (id: string, range: Range) =>
     setRangeParam(Object.entries({ ...parseRanges(rangeParam), [id]: range }).map(([k, [a, b]]) => `${k}:${a}-${b}`).join(','))
+  const pickPRs = (items: NavItem[], [i, j]: Range) => {
+    history.replaceState(null, '', location.pathname.replace(/\/pull\/\d+/, `/pull/${items[i].id}`) + location.search)
+    setPulled(items[i].id)
+    setTo(j > i ? items[j].id : '')
+    setCommitPick('')
+  }
+  const pickCommits = (items: NavItem[], [i, j]: Range) => {
+    const id = (k: number) => items[k].id.slice(0, 7)
+    setCommitPick(i === 0 && j === items.length - 1 ? '' : i === j ? id(i) : `${id(i)}-${id(j)}`)
+  }
   const toggleDetails = ({ items, range: [from] }: Placed) => {
     setDetailsHidden(!detailsHidden)
     if (!detailsHidden) return
@@ -197,6 +250,8 @@ export function App() {
       progress={itemProgress[p.navigator.id]}
       placement={p.placement}
       onSelect={(r) => {
+        if (p.navigator.id === 'stack') return pickPRs(p.items, r)
+        if (p.navigator.id === 'commits') return pickCommits(p.items, r)
         setRange(p.navigator.id, r)
         if (p.navigator.select === 'one') setCurrent(p.items[r[0]].id)
       }}
@@ -230,10 +285,10 @@ export function App() {
           </svg>
         </button>
         <strong>winnow-review</strong>
-        <Truncate text={changeSet.title} className="title muted">
+        <Truncate text={title!} className="title muted">
           {changeSet.pullRequest?.url ? (
-            <a href={changeSet.pullRequest.url} target="_blank" rel="noreferrer" title="Open on GitHub">
-              {changeSet.title} ↗
+            <a href={pickedPRs?.[0].url ?? changeSet.pullRequest.url} target="_blank" rel="noreferrer" title="Open on GitHub">
+              {title} ↗
             </a>
           ) : undefined}
         </Truncate>
@@ -345,6 +400,7 @@ export function App() {
       {panel && (
         <FeedbackPanel
           changeSet={changeSet}
+          prs={pickedPRs?.map((p) => p.number)}
           tab={panel}
           onTab={setPanel}
           drafts={drafts}
