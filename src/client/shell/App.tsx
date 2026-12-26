@@ -51,7 +51,7 @@ function timelines(changeSet: ChangeSet, picks: Record<string, string[]>) {
   const opening: string[] = []
   for (const navigator of TIMELINES) {
     const items = navigator.items(cs, {})
-    if (items.length < 2) continue
+    if (!items.length) continue
     const [a, b] = picks[navigator.id].map((id) => items.findIndex((x) => x.id.slice(0, 7) === id))
     const range: Range = a >= 0 ? [a, Math.max(a, b ?? a)] : navigator.initial(cs)
     const narrowed = navigator.narrow(cs, range, {})

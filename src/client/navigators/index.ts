@@ -1,5 +1,6 @@
 import { WORKTREE, type ChangeSet } from '../../core/changeset'
 import type { Pairing } from '../../core/pairing'
+import { PALETTE } from '../parts/palette'
 import type { Scope } from '../session'
 
 export interface NavItem {
@@ -9,6 +10,7 @@ export interface NavItem {
   hasDetails?: boolean // a description beyond the label, shown in the Details area
   hover?: string // full text when the label is shortened
   warn?: boolean // the detail flags a gap, such as a source without tests
+  tint?: string // a colour it shares with related items, as a commit with its pull request
 }
 
 export interface Pairs {
@@ -65,7 +67,14 @@ const commits: SequenceNavigator = {
   shape: 'sequence',
   select: 'range',
   initial: (cs) => [0, cs.commits.length - 1],
-  items: (cs) => cs.commits.map((c) => ({ id: c.sha, label: c.subject, detail: short(c.sha), hasDetails: !!c.body })),
+  items: (cs) => {
+    // Commits run oldest first, so each belongs to the first pull request whose head is at or after it.
+    const heads = (cs.stack ?? []).map((p, i) => ({ p, i, at: cs.commits.findIndex((c) => c.sha === p.head) }))
+    return cs.commits.map((c, k) => {
+      const pr = heads.find((h) => h.at >= k)
+      return { id: c.sha, label: c.subject, detail: `${pr ? `#${pr.p.number} · ` : ''}${short(c.sha)}`, hasDetails: !!c.body, tint: pr && PALETTE[pr.i % PALETTE.length] }
+    })
+  },
   narrow: (cs, [from, to]) => ({
     scope: { base: from === 0 ? cs.base : cs.commits[from - 1].sha, head: cs.commits[to].sha },
     details: cs.commits.slice(from, to + 1).map((c) => ({ id: c.sha, title: c.subject, ref: short(c.sha), body: c.body })),
@@ -82,7 +91,8 @@ const stack: SequenceNavigator = {
     const i = cs.stack?.findIndex((p) => p.number === cs.pullRequest?.number) ?? 0
     return [Math.max(0, i), Math.max(0, i)]
   },
-  items: (cs) => (cs.stack ?? []).map((p) => ({ id: `${p.number}`, label: `#${p.number} ${p.title}`, detail: p.branch, hasDetails: !!p.text })),
+  items: (cs) =>
+    (cs.stack ?? []).map((p, i) => ({ id: `${p.number}`, label: `#${p.number} ${p.title}`, detail: p.branch, hasDetails: !!p.text, tint: PALETTE[i % PALETTE.length] })),
   narrow: (cs, [from, to]) => ({
     scope: { base: cs.stack![from].base, head: cs.stack![to].head },
     details: cs.stack!.slice(from, to + 1).map((p) => ({ id: `${p.number}`, title: p.title, ref: `#${p.number}`, body: p.text, html: p.html, url: p.url })),
