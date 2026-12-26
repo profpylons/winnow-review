@@ -173,17 +173,19 @@ export default { plugins: [callGraph({ depth: 8 })] }
 A strategy is plain data: the navigators to chain, with their placement, and the views to offer, first by default. It can only use pieces that exist in this build: unknown views are left out, and so is a strategy left with none or naming an unknown navigator. A strategy with a built-in's id replaces it.
 
 ```js
-export const commitsInPanel = () => ({
-  name: 'commits-in-panel',
+export const testsOnTimeline = () => ({
+  name: 'tests-on-timeline',
   strategies: [
     {
-      id: 'commits-panel',
-      title: 'Commits (panel)',
-      navigation: [{ navigator: 'commits', placement: 'panel' }, { navigator: 'files' }],
-      review: ['diff'],
+      id: 'tests-timeline',
+      title: 'Tests (timeline)',
+      navigation: [{ navigator: 'changed-tests', placement: 'timeline' }, { navigator: 'files' }],
+      review: ['paired'],
     },
   ],
 })
 ```
+
+The stack and commits rows are not navigators a strategy names: they come first in every strategy.
 
 Navigators, and the built-in Diff and Paired views, live in the repository (`src/client/navigators/`, `src/client/viewers/`): add one there and register it in `NAVIGATORS` or `VIEWERS`.

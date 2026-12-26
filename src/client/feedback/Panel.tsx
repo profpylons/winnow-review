@@ -9,6 +9,7 @@ export type PanelTab = 'comments' | 'review'
 
 interface Props {
   changeSet: Loaded
+  prs?: number[] // in a stack, the pull requests picked; the first gets the review's message and verdict
   tab: PanelTab
   onTab(tab: PanelTab): void
   drafts: Draft[]
@@ -23,7 +24,7 @@ const VERDICTS: [Verdict, string][] = [
   ['request-changes', 'Request changes'],
 ]
 
-export function FeedbackPanel({ changeSet, tab: chosen, onTab, drafts, onDrafts, onSubmitted, onClose }: Props) {
+export function FeedbackPanel({ changeSet, prs, tab: chosen, onTab, drafts, onDrafts, onSubmitted, onClose }: Props) {
   const pr = changeSet.canSubmit
   const tab = pr ? chosen : 'review'
   const [conversation, setConversation] = useState<{ posts: Post[]; outdated: Thread[] }>()
@@ -33,7 +34,8 @@ export function FeedbackPanel({ changeSet, tab: chosen, onTab, drafts, onDrafts,
   const [status, setStatus] = useState<{ text: string; urls?: string[] }>()
 
   const stacked = !!changeSet.stack
-  const opened = changeSet.pullRequest?.number
+  const opened = prs?.[0] ?? changeSet.pullRequest?.number
+  const picked = (pr?: number) => !prs || prs.includes(pr!)
   const open = drafts.filter((d) => d.state === 'open')
   const toPost = pr ? open.filter((d) => d.kind !== 'agent') : []
   const onLines = toPost.filter((d) => d.anchor)
@@ -118,10 +120,10 @@ export function FeedbackPanel({ changeSet, tab: chosen, onTab, drafts, onDrafts,
         {tab === 'comments' &&
           (conversation ? (
             <>
-              {conversation.posts.map((p) => (
+              {conversation.posts.filter((p) => picked(p.pr)).map((p) => (
                 <PostView key={`${p.pr}:${p.id}`} post={p} showPr={stacked} />
               ))}
-              {conversation.outdated.map((t) => (
+              {conversation.outdated.filter((t) => picked(t.pr)).map((t) => (
                 <div key={t.id} className="card thread">
                   <span className="tag">
                     Outdated · {t.path}:{t.end}

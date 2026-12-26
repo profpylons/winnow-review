@@ -159,6 +159,14 @@ describe('api', () => {
     return createApp({ repo, plugins: await loadPlugins(root), arg: 'main...feature', name: 'acme/shop', clientDir: root })
   }
 
+  it('serves the page while the review it was started for is still loading', async () => {
+    const root = repoWithBranch()
+    writeFileSync(join(root, 'index.html'), '<!doctype html><title>winnow-review</title>')
+    const slow = { name: 'slow', sources: [{ name: 'slow', accepts: () => true, load: () => new Promise<never>(() => {}) }] }
+    const server = await createApp({ repo: await Repo.open(root), plugins: [slow], arg: 'slow', name: 'acme/shop', clientDir: root })
+    expect((await server.request('/')).status).toBe(200)
+  })
+
   it('keeps review marks across a restart', async () => {
     const root = repoWithBranch()
     const marks = { 'b.ts': { abc: true } }
