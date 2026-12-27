@@ -89,7 +89,7 @@ It opens `http://localhost:9797`. Your working tree is never written. The [guide
 - `No default branch found`: run with an explicit range, such as `main...HEAD`.
 - `This server reviews owner/a, not owner/b`: each server reviews the clone it runs in; start one in a clone of the other repository.
 - An old version starts: `npx` runs a global install if there is one; update it with the install command above.
-- Submitting fails with GitHub's message, for example when approving your own pull request.
+- Submitting fails with `on your own pull request`: GitHub only lets you comment on your own pull requests, not approve or request changes. Choose Comment.
 
 ## More
 
