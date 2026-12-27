@@ -93,6 +93,8 @@ button:disabled { opacity: 0.5; cursor: default; }
 .card-head button { padding: 1px 8px; }
 .card-body { margin: 0; padding: 8px 12px; white-space: pre-wrap; }
 .suggestion, .post-body .js-suggested-changes-blob { margin: 0 12px 8px; border: 1px solid var(--border); border-radius: 6px; overflow-x: auto; font-size: 12px; }
+/* a grid's rows all take the widest line's width, so their colour reaches the end when scrolled */
+.suggestion { display: grid; }
 .suggestion div, .post-body .blob-code-inner { padding: 0 8px; white-space: pre; }
 .suggestion .del, .post-body .blob-code-deletion { background: light-dark(#ffebe9, #3c1618); }
 .suggestion .del::before, .post-body .blob-code-deletion::before { content: '- '; opacity: 0.6; }
