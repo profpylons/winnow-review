@@ -1,5 +1,5 @@
 import type { CodeViewHandle } from '@pierre/diffs/react'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { WORKTREE, type ChangeSet } from '../../core/changeset'
 import type { Draft } from '../../core/feedback'
 import { progress } from '../../core/progress'
@@ -89,6 +89,16 @@ export function App() {
   const [panel, setPanel] = useState<PanelTab>()
   const [detailsHidden, setDetailsHidden] = useState(false)
   const [openDetails, setOpenDetails] = useState<Set<string>>(new Set())
+  // Files opened or closed by hand, per content, in every strategy; otherwise a reviewed file is closed. Marking a file drops its choice.
+  const [opened, setOpened] = useState(new Map<string, boolean>())
+  const isOpen = useCallback((f: ReviewFile) => opened.get(`${f.path}:${f.blob}`) ?? !f.reviewed, [opened])
+  const showFiles = (fs: ReviewFile[], open?: boolean) =>
+    setOpened((m) => {
+      const next = new Map(m)
+      for (const f of fs) if (open === undefined) next.delete(`${f.path}:${f.blob}`)
+      else next.set(`${f.path}:${f.blob}`, open)
+      return next
+    })
 
   const timeline = useMemo(() => changeSet && timelines(changeSet, { stack: [pulled, to], commits: commitPick.split('-') }), [changeSet, pulled, to, commitPick])
   const [inTimeline] = useFilesFor([timeline && { base: timeline.cs.base, head: timeline.cs.head }], changeSet, marks)
@@ -212,6 +222,7 @@ export function App() {
     const open = marked.filter((f) => f.reviewed !== reviewed)
     if (reviewed && from && open.length)
       hop(from, `+${open.reduce((n, f) => n + f.added, 0)} −${open.reduce((n, f) => n + f.removed, 0)}`)
+    showFiles(marked)
     setMarks(marked, reviewed)
   }
   const filtered = showOnly.folders.length > 0 || showOnly.query !== ''
@@ -399,6 +410,8 @@ export function App() {
               scope={scope}
               feedback={feedback}
               onMark={(f, reviewed, from) => markFiles([f], reviewed, from)}
+              isOpen={isOpen}
+              onShow={(f, open) => showFiles([f], open)}
             />
           ) : (
             <PluginView

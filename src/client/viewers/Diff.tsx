@@ -41,6 +41,8 @@ export interface ViewerProps {
   scope: Scope
   feedback: Feedback
   onMark(file: ReviewFile, reviewed: boolean, from: DOMRect): void
+  isOpen(file: ReviewFile): boolean
+  onShow(file: ReviewFile, open: boolean): void
   focus?: Focus
   onCurrent?(path: string): void // the file at the top of the view, as it scrolls
   ref: Ref<CodeViewHandle<Meta, undefined>>
@@ -61,7 +63,7 @@ function lineText(diff: FileDiffMetadata, side: Side, line: number): string | un
   }
 }
 
-export function DiffViewer({ files, details, openDetails, onToggleDetail, onCloseDetails, diffStyle, scope, feedback, onMark, onCurrent, ref }: ViewerProps) {
+export function DiffViewer({ files, details, openDetails, onToggleDetail, onCloseDetails, diffStyle, scope, feedback, onMark, isOpen, onShow, onCurrent, ref }: ViewerProps) {
   const frame = useRef(0)
   const [selected, setSelected] = useState<CodeViewLineSelection | null>(null)
   const [pending, setPending] = useState<Anchor>()
@@ -92,12 +94,12 @@ export function DiffViewer({ files, details, openDetails, onToggleDetail, onClos
           type: 'diff',
           fileDiff: f.diff,
           annotations,
-          collapsed: f.reviewed,
+          collapsed: !isOpen(f),
           edit: editPath === f.path,
-          version: hash(JSON.stringify([f.reviewed, editPath === f.path, notice, annotations.map((a) => a.metadata)])),
+          version: hash(JSON.stringify([f.reviewed, isOpen(f), editPath === f.path, notice, annotations.map((a) => a.metadata)])),
         }
       }),
-    [files, feedback.threads, feedback.drafts, pending, editing, scope.base, scope.head, editPath, notice],
+    [files, feedback.threads, feedback.drafts, pending, editing, scope.base, scope.head, editPath, notice, isOpen],
   )
 
   const startDraft = (range: SelectedLineRange, path: string) => {
@@ -197,6 +199,18 @@ export function DiffViewer({ files, details, openDetails, onToggleDetail, onClos
       renderCodeViewHeader={() =>
         details.length > 0 && <Details details={details} open={openDetails} onToggle={onToggleDetail} onClose={onCloseDetails} />
       }
+      renderHeaderPrefix={(item) => {
+        const f = byPath.get(item.id)
+        return (
+          f && (
+            <button type="button" className="icon fold" aria-expanded={isOpen(f)} aria-label={`${isOpen(f) ? 'Close' : 'Open'} ${f.path}`} onClick={() => onShow(f, !isOpen(f))}>
+              <svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.6">
+                <path d="M4.5 2.5 8 6l-3.5 3.5" />
+              </svg>
+            </button>
+          )
+        )
+      }}
       renderHeaderMetadata={(item) => {
         const f = byPath.get(item.id)
         return (
