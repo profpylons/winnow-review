@@ -1,6 +1,6 @@
 {
   "name": "winnow-review",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "description": "Review large GitHub pull requests, stacked PRs and local branches in your browser, with lockfiles and generated code set aside",
   "keywords": [
     "code-review",
