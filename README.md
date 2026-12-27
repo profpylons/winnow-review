@@ -45,11 +45,13 @@ Tests are paired for TypeScript, JavaScript and Python; [plugins](docs/plugins.m
 
 Pull requests built on each other appear as a row, whichever stacking tool made them. Pick one to review it alone, or a range to read it as a single diff. Each comment goes to the pull request that added its line.
 
+![Two of three stacked pull requests picked as a range, with the commits row and the diff narrowed to them](https://raw.githubusercontent.com/profpylons/winnow-review/main/docs/images/stack.webp)
+
 ## Give feedback once
 
 Draft comments as you read, or edit the code in place to suggest a change, then submit everything as one GitHub review. Notes for your coding agent are never posted: copy them as a prompt, with file and line references. Both work on a local branch too, before there is a pull request.
 
-![A suggested change and an agent instruction waiting to be submitted as one GitHub review](https://raw.githubusercontent.com/profpylons/winnow-review/main/docs/images/feedback.webp)
+![A suggested change ready to submit to GitHub, and an agent instruction that stays local](https://raw.githubusercontent.com/profpylons/winnow-review/main/docs/images/feedback.webp)
 
 ## Install
 
