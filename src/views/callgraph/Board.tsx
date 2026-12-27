@@ -1,10 +1,10 @@
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { PALETTE } from '../../client/parts/palette'
 import { Splitter } from '../../client/parts/Splitter'
 import { useStoredState } from '../../client/session'
 import type { FunctionGraph, GraphEdge, GraphNode, Span } from '../../core/callgraph'
 import type { Token } from '../../view'
 
-const PALETTE = ['#2f81f7', '#3fb950', '#d29922', '#db61a2', '#39c5cf', '#f0883e', '#a371f7', '#8b949e']
 const WIDTHS: Record<string, number> = { tests: 472, libraries: 220 }
 
 interface Props {

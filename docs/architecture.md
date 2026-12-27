@@ -4,15 +4,13 @@
 
 A review **strategy** combines what a reviewer needs to work through a change:
 
-- **Navigation**: how they move to the part they want to read. Navigators are chained: each sequence navigator narrows the revision range, and the file tree navigates within what is left.
+- **Navigation**: how they move to the part they want to read. Navigators are chained: each sequence navigator narrows the revision range, and the file tree navigates within what is left. Two rows come first in every strategy (`TIMELINES`, `src/client/navigators/index.ts`): the stack's pull requests, then the commits of those picked. Their picks are kept in the address (the pull request in the path, `to` and `c` in the query), so every strategy and the PR comments follow them.
 - **Change review**: the viewer that shows it: the diff viewer, inline or side by side.
 - **Feedback**: comments and agent instructions anchored to lines (suggested changes come later).
 
 | Strategy | Navigation | Review |
 |---|---|---|
 | Files | file tree | diff |
-| Commits | commits (timeline, range) → file tree | diff |
-| Stack | pull requests (timeline, range) → file tree | diff |
 | Code → tests | changed sources (panel) → file tree | paired |
 | Tests → code | changed tests (panel) → file tree | paired |
 
@@ -56,6 +54,7 @@ A diff source turns the command-line argument into a `ChangeSet`: base, head, co
 - The GitHub source lists open pull requests and follows base branch → head branch both ways from the one opened (`stackOf`, `src/plugins/github.ts`); a fork in the stack stops the climb. The change set then spans the whole stack, with each member's own `base..head` in `ChangeSet.stack`.
 - **Routing** (`place`, `src/server/feedback.ts`): an added line walks back through the pull requests until one's base lacks it, which is the pull request that added it; a removed line walks forward until one's diff drops it. A single pull request is a stack of one.
 - Threads and conversation are gathered from every member and labelled with their pull request.
+- The server loads a stack once: an address naming another of its pull requests shares that review, opened at the pull request named (`openedAt`, `src/server/api.ts`), which gets the review's message and verdict.
 
 ## The file in view
 

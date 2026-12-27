@@ -15,7 +15,7 @@ const USAGE = `usage: winnow-review [<pr-number> | <base>..<head> | <base>...<he
   <pr-number>     a pull request of the repository this clone points at
   <base>..<head>  a range from base; with ..., from the merge base
 
-  --port <n>      port to serve on; any free port by default
+  --port <n>      port to serve on (default 9797)
   --no-open       print the address without opening a browser
   -h, --help      show this help`
 
@@ -27,7 +27,7 @@ try {
     allowPositionals: true,
     allowNegative: true,
     options: {
-      port: { type: 'string', default: '0' },
+      port: { type: 'string', default: '9797' },
       open: { type: 'boolean', default: true },
       help: { type: 'boolean', short: 'h' },
     },
@@ -36,18 +36,22 @@ try {
     console.log(USAGE)
     process.exit(0)
   }
+  const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
+  console.log(`winnow-review ${version}`)
   const arg = positionals[0] ?? ''
   const repo = await Repo.open(process.cwd())
   const [plugins, name] = await Promise.all([loadPlugins(repo.root), repoName(repo)])
   if (!sourceFor(plugins, arg)) throw new Error(`Nothing recognises "${arg}".\n${USAGE}`)
   const clientDir = fileURLToPath(new URL('../dist/client', import.meta.url))
-  const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
   const app = await createApp({ repo, plugins, arg, name, clientDir })
 
   serve({ fetch: app.fetch, port: Number(values.port) }, ({ port }) => {
     const url = `http://localhost:${port}${pathFor(arg, name)}`
-    console.log(`winnow-review ${version}\nwinnow-review: ${url}`)
+    console.log(`winnow-review: ${url}`)
     if (values.open) execFile(process.platform === 'darwin' ? 'open' : 'xdg-open', [url])
+  }).on('error', (e: NodeJS.ErrnoException) => {
+    console.error(`winnow-review: ${e.code === 'EADDRINUSE' ? `port ${values.port} is in use, perhaps by another winnow-review. Pick another with --port <n>.` : e.message}`)
+    process.exit(1)
   })
 } catch (e) {
   console.error(`winnow-review: ${(e as { stderr?: string }).stderr || (e as Error).message}`)

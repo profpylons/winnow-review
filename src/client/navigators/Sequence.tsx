@@ -1,3 +1,4 @@
+import type { CSSProperties } from 'react'
 import type { NavItem, Range, SequenceNavigator } from '.'
 import { Truncate } from '../parts/Truncate'
 
@@ -33,12 +34,21 @@ export function Sequence({ navigator, items, range: [from, to], placement, onSel
     >
       <span className="sequence-title">
         <strong>{navigator.title}</strong> {from === to ? from + 1 : `${from + 1}–${to + 1}`} of {items.length}
+        {ranged && to - from < items.length - 1 && (
+          <button type="button" className="all" onClick={() => onSelect([0, items.length - 1])}>
+            All
+          </button>
+        )}
       </span>
       <ol>
         {items.map((item, i) => {
           const selected = i >= from && i <= to
           return (
-            <li key={item.id} className={`${selected ? 'selected' : ''} ${i === from ? 'start' : ''} ${i === to ? 'end' : ''}`}>
+            <li
+              key={item.id}
+              className={`${selected ? 'selected' : ''} ${i === from ? 'start' : ''} ${i === to ? 'end' : ''} ${item.tint ? 'tinted' : ''}`}
+              style={item.tint ? ({ '--tint': item.tint } as CSSProperties) : undefined}
+            >
               <button
                 type="button"
                 aria-current={selected}

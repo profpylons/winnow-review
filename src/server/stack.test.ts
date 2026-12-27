@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { beforeAll, describe, expect, it } from 'vitest'
 import type { Draft } from '../core/feedback'
@@ -69,6 +69,16 @@ describe('review addresses', () => {
     const other = await (await app.request('/api/changeset?review=/acme/shop/pull/3')).json()
     const started = await (await app.request('/api/changeset')).json()
     expect([other.title, started.title]).toEqual(['#3 PR 3', '#2 PR 2'])
+  })
+
+  it('opens another pull request of a loaded stack without loading it again, and sends the verdict to it', async () => {
+    const { app, dir } = await open(2)
+    await app.request('/api/changeset')
+    rmSync(join(dir, 'pr-3.json'))
+    const at3 = (path: string, init?: RequestInit) => app.request(`${path}?review=/acme/shop/pull/3`, init)
+    await at3('/api/drafts', { method: 'PUT', body: JSON.stringify([{ id: 'g', kind: 'comment', body: 'Good', state: 'open' }]) })
+    expect((await at3('/api/submit', { method: 'POST', body: JSON.stringify({ verdict: 'approve' }) })).status).toBe(200)
+    expect(review(dir, 3)).toMatchObject({ event: 'APPROVE', body: 'Good' })
   })
 
   it('refuses an address for another repository with a message saying so', async () => {
