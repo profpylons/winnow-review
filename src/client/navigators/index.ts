@@ -72,7 +72,7 @@ const commits: SequenceNavigator = {
     const heads = (cs.stack ?? []).map((p, i) => ({ p, i, at: cs.commits.findIndex((c) => c.sha === p.head) }))
     return cs.commits.map((c, k) => {
       const pr = heads.find((h) => h.at >= k)
-      return { id: c.sha, label: c.subject, detail: `${pr ? `#${pr.p.number} · ` : ''}${short(c.sha)}`, hasDetails: !!c.body, tint: pr && PALETTE[pr.i % PALETTE.length] }
+      return { id: c.sha, label: c.subject, detail: `${pr ? `#${pr.p.number} · ` : ''}${short(c.sha)}`, hasDetails: !!c.body, tint: PALETTE[(pr?.i ?? 0) % PALETTE.length] }
     })
   },
   narrow: (cs, [from, to]) => ({
