@@ -82,6 +82,7 @@ export function App() {
   const [commitPick, setCommitPick] = useUrlState('c')
   const [panelOpen, setPanelOpen] = useStoredState('panelOpen', true)
   const [panelWidth, setPanelWidth] = useStoredState('panelWidth', 260)
+  const [timelineOpen, setTimelineOpen] = useStoredState('timelineOpen', true)
   const [diffStyle, setDiffStyle] = useStoredState<'unified' | 'split'>('diffStyle', 'unified')
   const viewer = useRef<CodeViewHandle<Meta, undefined>>(null)
   const [drafts, setDrafts, reloadDrafts] = useDrafts(changeSet?.key)
@@ -258,6 +259,8 @@ export function App() {
       onToggleDetails={() => toggleDetails(p)}
     />
   )
+  const onTimeline = placed.filter((p) => p.placement === 'timeline')
+  const timelineName = onTimeline.map((p) => p.navigator.title.toLowerCase()).join(' and ')
   // A plugin's view is offered only while the file in view matches its glob; the first view offered is the default.
   const inView = focus?.selected ?? current
   const pluginView = (id: string) => changeSet.views.find((v) => v.id === id)
@@ -284,6 +287,21 @@ export function App() {
             <path d="M6 2.5v11" />
           </svg>
         </button>
+        {onTimeline.length > 0 && (
+          <button
+            type="button"
+            className="icon"
+            aria-label={`${timelineOpen ? 'Collapse' : 'Expand'} ${timelineName}`}
+            title={`${timelineOpen ? 'Collapse' : 'Expand'} ${timelineName}`}
+            aria-expanded={timelineOpen}
+            onClick={() => setTimelineOpen(!timelineOpen)}
+          >
+            <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5">
+              <rect x="1.5" y="2.5" width="13" height="11" rx="2" />
+              <path d="M1.5 6.5h13" />
+            </svg>
+          </button>
+        )}
         <strong>winnow-review</strong>
         <Truncate text={title!} className="title muted">
           {changeSet.pullRequest?.url ? (
@@ -311,7 +329,7 @@ export function App() {
         </button>
       </header>
       <ChangeMap files={selected} onOpen={open} />
-      {placed.filter((p) => p.placement === 'timeline').map(sequence)}
+      {timelineOpen && onTimeline.map(sequence)}
       <div className="body">
         {panelOpen && (
           <>

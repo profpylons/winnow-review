@@ -54,7 +54,7 @@ Pull requests are fetched into the clone's `.git` (`pull/<n>/head` and the base 
 - **On GitHub**: the title in the header links to the pull request in view (↗), a click away from approving or merging it; in a stack, each pull request's number under Details links to it too.
 - **Staying current**: reloading the page fetches the pull request again: comments and pushes made on GitHub since appear a moment after the page does. A push goes through the same "changed since your review" note as any other change.
 - **The file in view** is shared by every strategy: scrolling, clicking a file in the tree or on the change map, or picking one in Code → tests or Tests → code makes it current; the tree highlights it, and switching strategy opens on it. It is kept in the address as `f=`.
-- The navigator panel collapses from the header button and resizes by dragging its edge or with arrow keys on it.
+- The navigator panel collapses from the first header button and resizes by dragging its edge or with arrow keys on it; the button beside it collapses the stack and commits rows.
 
 ## Configure
 
