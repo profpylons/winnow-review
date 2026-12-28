@@ -18,4 +18,4 @@ Bump the version in a pull request (`npm version minor --no-git-tag-version`); m
 
 ## How it's made
 
-winnow-review is written mostly by Claude (Anthropic's AI) through Claude Code, directed, reviewed and tested by its maintainer, who answers for it like any other code here. Commits record this with a `Co-Authored-By: Claude` line. [AGENTS.md](AGENTS.md) (also `CLAUDE.md`) holds the rules any coding agent follows in this repository; contributions written with AI are welcome on the same terms as any other: they follow those rules and are reviewed before merging.
+Winnow is written mostly by Claude (Anthropic's AI) through Claude Code, directed, reviewed and tested by its maintainer, who answers for it like any other code here. Commits record this with a `Co-Authored-By: Claude` line. [AGENTS.md](AGENTS.md) (also `CLAUDE.md`) holds the rules any coding agent follows in this repository; contributions written with AI are welcome on the same terms as any other: they follow those rules and are reviewed before merging.
