@@ -1,10 +1,10 @@
 # winnow-review
 
-**Review large GitHub pull requests, stacked PRs and local branches in your browser, with lockfiles and generated code set aside.**
+**Review large GitHub pull requests, stacked PRs and local branches in your browser. Lockfiles and generated code set aside so you only review what's necessary.**
 
-AI agents have changed what lands on a reviewer's desk: more pull requests, larger ones, and more tests in each. The bar for quality hasn't moved, and neither has the number of hours in your day.
+AI agents have massively changed what lands on your desk: more pull requests, larger ones, and more tests in each. The bar for quality hasn't moved, so you need to review more code with the same confidence.
 
-winnow-review is built for the human in the slop. It sets aside what doesn't need your eyes, shows how much is left, and lets you read the same change from several directions until you trust it.
+Winnow is built for the human in the slop. It sets aside what doesn't need your eyes, shows how much is left, and lets you read the same change from several directions until you trust it.
 
 ```sh
 cd your-clone
@@ -16,18 +16,19 @@ You need Node 24+ and git, and for pull requests the [GitHub CLI](https://cli.gi
 
 ![A 53-file pull request in winnow-review with 9 files left to review: the change map is mostly green and reviewed files are ticked off in the tree](https://raw.githubusercontent.com/profpylons/winnow-review/main/docs/images/review.webp)
 
-## Know how much is left
+## Always know what's left to review
 
-- Lockfiles and generated files start reviewed, so the counts show only what needs reading.
-- The header counts down the lines and files still to read, and a map of the change fills in as you go.
-- A file you tick stays ticked in every view until its contents change. After a push, only the files that changed come back.
+- Lockfiles and generated files start reviewed, so the line counts show only what needs reading.
+- Winnow counts down the lines and files still to read, and shows you where the changes still need review.
+- A file you review stays ticked in every view until its contents change. After a push, only the files that changed again come back.
 
-## Read the change more than one way
+## Read the change the way that suits your workflow
 
-Every view shares the same progress, so mix them freely:
+Every view updates the same progress, so mix methods freely:
 
 | To find out | Use |
 |---|---|
+| What changed in this file? | **Files**: the familiar file-by-file view is, of course, at the heart. |
 | Is this change tested? | **Code → tests**: each changed file beside its tests, including tests the pull request didn't touch. Files without tests are flagged. |
 | Do the tests check the right thing? | **Tests → code**: each changed test beside the code it exercises. |
 | Does it reuse what's already there? | **Call graph** (prototype, Python): what each changed function calls, and which tests could reach it. |
@@ -43,7 +44,11 @@ Tests are paired for TypeScript, JavaScript and Python; [plugins](docs/plugins.m
 
 ## Review stacked pull requests together
 
-Pull requests built on each other appear as a row, whichever stacking tool made them. Pick one to review it alone, or a range to read it as a single diff. Each comment goes to the pull request that added its line.
+Pull requests built on each other are shown together, whichever stacking tool made them.
+
+Pick one to review it alone, or a range to read it as a single diff. Commits for each pull request are shown and linked. You choose how to review them.
+
+Any comments go to the pull request that added its line.
 
 ![Two of three stacked pull requests picked as a range, with the commits row and the diff narrowed to them](https://raw.githubusercontent.com/profpylons/winnow-review/main/docs/images/stack.webp)
 
@@ -53,7 +58,15 @@ Draft comments as you read, or edit the code in place to suggest a change, then 
 
 ![A suggested change ready to submit to GitHub, and an agent instruction that stays local](https://raw.githubusercontent.com/profpylons/winnow-review/main/docs/images/feedback.webp)
 
-## Install
+## Install & Use
+
+Use without installing directly:
+
+```sh
+npx winnow-review [changeset] # See below for changeset examples.
+```
+
+Or install with npm for use anywhere.
 
 ```sh
 npm install -g winnow-review    # run the same again to update
@@ -71,7 +84,7 @@ It opens `http://localhost:9797`. Your working tree is never written. The [guide
 
 ## Troubleshooting
 
-- `port 9797 is in use`: another winnow-review is probably running; stop it, or pass `--port <n>`.
+- `port 9797 is in use`: another Winnow is probably running; stop it, or pass `--port <n>`.
 - `No git remote points at owner/repo`: add a remote for the pull request's repository.
 - `No default branch found`: run with an explicit range, such as `main...HEAD`.
 - `This server reviews owner/a, not owner/b`: each server reviews the clone it runs in; start one in a clone of the other repository.

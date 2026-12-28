@@ -86,7 +86,7 @@ On a changed Python file in either pairing strategy, switch the view from Paired
 
 Pick a test to light its route; "Paths, test by test" lists the routes as text. Drag a column's edge to widen it.
 
-It reads the code with pyright, which comes with winnow-review, and runs nothing, so a test shown could reach the function on some branch, not necessarily the one it takes. A dashed step goes through a base class method, which only some objects take. Installed libraries resolve when the repository has a `.venv`; its packages are read, not run. The first graph takes a few seconds.
+It reads the code with pyright, which comes with Winnow, and runs nothing, so a test shown could reach the function on some branch, not necessarily the one it takes. A dashed step goes through a base class method, which only some objects take. Installed libraries resolve when the repository has a `.venv`; its packages are read, not run. The first graph takes a few seconds.
 
 ### The file in view
 
