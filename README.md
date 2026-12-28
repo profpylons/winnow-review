@@ -14,6 +14,8 @@ npx winnow-review          # review your own branch before you push it
 
 You need Node 24+ and git, and for pull requests the [GitHub CLI](https://cli.github.com), logged in.
 
+![A 53-file pull request in winnow-review with 9 files left to review: the change map is mostly green and reviewed files are ticked off in the tree](https://raw.githubusercontent.com/profpylons/winnow-review/main/docs/images/review.webp)
+
 ## Always know what's left to review
 
 - Lockfiles and generated files start reviewed, so the line counts show only what needs reading.
@@ -32,6 +34,12 @@ Every view updates the same progress, so mix methods freely:
 | Does it reuse what's already there? | **Call graph** (prototype, Python): what each changed function calls, and which tests could reach it. |
 | What does this one step do? | **Commits**: pick one commit, or a range, and every view narrows to it. |
 
+![A changed TypeScript file beside the tests that import it](https://raw.githubusercontent.com/profpylons/winnow-review/main/docs/images/code-to-tests.webp)
+
+In Python, the call graph follows a change through the code to the tests that could reach it:
+
+![Call graph from a changed Python function, through a helper, to a test](https://raw.githubusercontent.com/profpylons/winnow-review/main/docs/images/call-graph.webp)
+
 Tests are paired for TypeScript, JavaScript and Python; [plugins](docs/plugins.md) add other languages and views.
 
 ## Review stacked pull requests together
@@ -42,9 +50,13 @@ Pick one to review it alone, or a range to read it as a single diff. Commits for
 
 Any comments go to the pull request that added its line.
 
+![Two of three stacked pull requests picked as a range, with the commits row and the diff narrowed to them](https://raw.githubusercontent.com/profpylons/winnow-review/main/docs/images/stack.webp)
+
 ## Give feedback once
 
 Draft comments as you read, or edit the code in place to suggest a change, then submit everything as one GitHub review. Notes for your coding agent are never posted: copy them as a prompt, with file and line references. Both work on a local branch too, before there is a pull request.
+
+![A suggested change ready to submit to GitHub, and an agent instruction that stays local](https://raw.githubusercontent.com/profpylons/winnow-review/main/docs/images/feedback.webp)
 
 ## Install & Use
 
@@ -85,3 +97,5 @@ It opens `http://localhost:9797`. Your working tree is never written. The [guide
 - [Plugins](docs/plugins.md): add languages, views, strategies and sources
 - [Architecture](docs/architecture.md): how it fits together
 - [Contributing](CONTRIBUTING.md): run it from source, and how it's made
+
+Screenshots show pull requests from this repository and [exo](https://github.com/exo-explore/exo) (Apache-2.0).
