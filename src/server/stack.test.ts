@@ -81,6 +81,12 @@ describe('review addresses', () => {
     expect(review(dir, 3)).toMatchObject({ event: 'APPROVE', body: 'Good' })
   })
 
+  it('says whether the pull request in view is your own, where GitHub takes no verdict', async () => {
+    const { app } = await open(1)
+    const own = async (n: number) => (await (await app.request(`/api/changeset?review=/acme/shop/pull/${n}`)).json()).pullRequest.own
+    expect([await own(1), await own(2), await own(3)]).toEqual([true, false, true])
+  })
+
   it('refuses an address for another repository with a message saying so', async () => {
     const { app } = await open(2)
     const res = await app.request('/api/changeset?review=/other/repo/pull/3')

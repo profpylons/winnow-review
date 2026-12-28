@@ -27,6 +27,7 @@ export interface PullRequestRef {
   repo: string
   number: number
   url?: string // its page, linked from the header
+  own?: boolean // opened by whoever is reviewing; GitHub takes no verdict on it, only comments
 }
 
 export interface StackPR {
@@ -36,6 +37,7 @@ export interface StackPR {
   base: string // merge base with its base branch: where the PR's own diff starts
   head: string
   url: string
+  own?: boolean
   text: string // description, plain
   html: string // description, GitHub-rendered and sanitised
 }

@@ -118,6 +118,7 @@ Open it with Conversation in the header, or the Comments tile.
 Submit sends everything as one GitHub review:
 
 - In a stack, each comment goes to the pull request that added or removed its line. The message and verdict go to the one in the address, or the first of a range.
+- On your own pull request the only verdict is Comment, as on GitHub.
 - A comment made on one commit moves to its line at the pull request's head. One whose line is gone is flagged until you post it as a general comment or discard it.
 - A suggestion whose lines have changed since is flagged too.
 

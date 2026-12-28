@@ -32,6 +32,7 @@ interface Review {
   version: number // counts reloads that changed it, for plugins' caches
   listeners: Set<(event: 'change' | 'threads') => void>
   threads?: Promise<Thread[]>
+  submitting?: Promise<unknown> // the last submit; the next waits for it, so no draft is posted twice
   files?: Promise<string[]> // every file at head
   pairs?: Promise<Pairs>
 }
@@ -49,7 +50,7 @@ const memberOf = (cs: ChangeSet, arg: string) => cs.stack?.find((p) => `${p.numb
 /** `cs` as opened at `arg`: the stack member an address names is the one in view, and gets the review's message and verdict. */
 function openedAt(cs: ChangeSet, arg: string): ChangeSet {
   const p = memberOf(cs, arg)
-  return p ? { ...cs, title: `#${p.number} ${p.title}`, pullRequest: { ...cs.pullRequest!, number: p.number, url: p.url } } : cs
+  return p ? { ...cs, title: `#${p.number} ${p.title}`, pullRequest: { ...cs.pullRequest!, number: p.number, url: p.url, own: p.own } } : cs
 }
 
 // Revisions reach git as arguments, so only full shas and WORKTREE are accepted.
@@ -245,13 +246,18 @@ export async function createApp({ repo, plugins, arg, name, clientDir }: Options
       const h = host(r)
       if (!h) return c.text('This change set has no pull request to review', 400)
       const { verdict } = await c.req.json<{ verdict: Verdict }>()
-      const current = await state.drafts(r.changeSet)
-      try {
+      const send = async () => {
+        const current = await state.drafts(r.changeSet)
         const urls = await submit(repo, openedAt(r.changeSet, c.get('arg')), h, current, verdict)
         await state.saveDrafts(r.changeSet, current.map((d) => (urls[d.id] ? { ...d, state: 'submitted', url: urls[d.id] } : d)))
         r.threads = undefined
         r.listeners.forEach((notify) => notify('threads'))
-        return c.json({ urls: [...new Set(Object.values(urls))] })
+        return [...new Set(Object.values(urls))]
+      }
+      const sent = (r.submitting ?? Promise.resolve()).then(send, send)
+      r.submitting = sent
+      try {
+        return c.json({ urls: await sent })
       } catch (e) {
         if (e instanceof Unplaced) return c.json({ unplaced: e.ids }, 409)
         throw e

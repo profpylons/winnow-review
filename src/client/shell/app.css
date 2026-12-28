@@ -152,6 +152,7 @@ button:disabled { opacity: 0.5; cursor: default; }
 .panel-foot p { margin: 0; }
 .verdict { display: flex; gap: 16px; border: 0; margin: 0; padding: 0; }
 .verdict label { display: flex; align-items: center; gap: 6px; }
+.verdict label:has(:disabled) { opacity: 0.5; }
 
 .tiles { flex: none; display: flex; gap: 6px; }
 .tile { display: flex; flex-direction: column; justify-content: center; padding: 2px 10px; border-radius: 6px; line-height: 1.2; }
