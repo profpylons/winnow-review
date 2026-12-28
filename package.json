@@ -1,7 +1,20 @@
 {
   "name": "winnow-review",
   "version": "0.6.0",
-  "description": "Filterable PR and diff review",
+  "description": "Review large GitHub pull requests, stacked PRs and local branches in your browser, with lockfiles and generated code set aside",
+  "keywords": [
+    "code-review",
+    "code-review-tool",
+    "pull-request",
+    "pull-requests",
+    "stacked-prs",
+    "stacked-pull-requests",
+    "diff-viewer",
+    "git-diff",
+    "github-cli",
+    "ai-generated-code",
+    "human-in-the-loop"
+  ],
   "license": "Apache-2.0",
   "repository": {
     "type": "git",
