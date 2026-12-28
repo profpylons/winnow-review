@@ -25,7 +25,10 @@ These rules cover comments in code. File headers for attribution, licence, copyr
 
 ## Docs
 
-- `README.md` is for users: install, run, troubleshooting.
+- `README.md` is for people deciding whether to use it: what it is for, install, troubleshooting. Keep it short.
+- `docs/guide.md` is for users: every feature and option.
+- Body text calls the product Winnow; `winnow-review` is the package, command and repository.
+- `CONTRIBUTING.md` is for developers: run from source, release.
 - `docs/plugins.md` is for integrators: how to write and load a plugin, with one worked example per plugin interface.
 - A change to the CLI, config or plugin interfaces updates the matching doc in the same change.
 
