@@ -45,6 +45,7 @@ function origin() {
  * A fake `gh` on PATH for acme/shop. It answers `pr view N` from dir/pr-N.json and the open pull request list from
  * dir/open.json, serves dir/comments-N.json as review comments, and saves a review posted to PR N in dir/review-N.json and a
  * markdown render request in dir/markdown.json. It refuses a review of PR N with dir/refusal-N.json, if there is one.
+ * It is logged in as `me`, who opened every pull request but #2.
  */
 function fakeGh(dir: string) {
   const bin = join(dir, 'bin')
@@ -55,6 +56,7 @@ function fakeGh(dir: string) {
 D="${dir}"
 case "$*" in
   "pr view"*) cat "$D/pr-$3.json" ;;
+  "api user") echo '{"login":"me"}' ;;
   "repo view"*) echo '{"nameWithOwner":"acme/shop"}' ;;
   *"--method POST"*) n=$(echo "$*" | sed -E 's#.*/pulls/([0-9]+)/reviews.*#\\1#')
     [ -f "$D/refusal-$n.json" ] && { cat "$D/refusal-$n.json"; echo 'gh: Unprocessable Entity (HTTP 422)' >&2; exit 1; }
@@ -85,7 +87,7 @@ export function pullRequest(base: Record<string, string>, commits: Record<string
   const mainTip = commit(author, 'later on main', { 'later.ts': 'x\n' })
   git(author, 'push', '-q', 'origin', 'HEAD:main')
 
-  writeFileSync(join(dir, 'pr-7.json'), JSON.stringify({ title: 'Add tax', baseRefName: 'main', baseRefOid: mainTip, headRefOid: shas.at(-1) }))
+  writeFileSync(join(dir, 'pr-7.json'), JSON.stringify({ title: 'Add tax', baseRefName: 'main', baseRefOid: mainTip, headRefOid: shas.at(-1), author: { login: 'me' } }))
   fakeGh(dir)
   return { dir, reviewer, commits: shas }
 }
@@ -108,6 +110,7 @@ export function stack(base: Record<string, string>, prs: Record<string, string>[
     number: i + 1,
     title: `PR ${i + 1}`,
     html_url: `https://github.example/pull/${i + 1}`,
+    user: { login: i === 1 ? 'sam' : 'me' },
     body_html: `<p>About PR ${i + 1}</p>`,
     body_text: `About PR ${i + 1}`,
     head: { ref: `pr${i + 1}`, sha, repo: { full_name: 'acme/shop' } },
@@ -115,7 +118,7 @@ export function stack(base: Record<string, string>, prs: Record<string, string>[
   }))
   writeFileSync(join(dir, 'open.json'), JSON.stringify([open]))
   for (const p of open)
-    writeFileSync(join(dir, `pr-${p.number}.json`), JSON.stringify({ title: p.title, baseRefName: p.base.ref, baseRefOid: p.base.sha, headRefOid: p.head.sha }))
+    writeFileSync(join(dir, `pr-${p.number}.json`), JSON.stringify({ title: p.title, baseRefName: p.base.ref, baseRefOid: p.base.sha, headRefOid: p.head.sha, author: p.user }))
   fakeGh(dir)
   return { dir, reviewer, heads, mainTip }
 }

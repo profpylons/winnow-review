@@ -31,6 +31,7 @@ interface PullRequest {
   baseRefOid: string
   headRefOid: string
   url: string
+  author: { login: string }
 }
 
 interface OpenPR {
@@ -39,6 +40,7 @@ interface OpenPR {
   html_url: string
   body_html?: string | null
   body_text?: string | null
+  user: { login: string } | null
   head: { ref: string; sha: string; repo: { full_name: string } | null }
   base: { ref: string; sha: string }
 }
@@ -64,14 +66,16 @@ const pullRequest: DiffSource = {
   accepts: (arg) => /^#?\d+$/.test(arg),
   async load(arg, repo) {
     const n = +arg.replace('#', '')
-    const [pr, { nameWithOwner }] = await Promise.all([
-      gh<PullRequest>(repo, 'pr', 'view', `${n}`, '--json', 'title,baseRefName,baseRefOid,headRefOid,url'),
+    const [pr, { nameWithOwner }, me] = await Promise.all([
+      gh<PullRequest>(repo, 'pr', 'view', `${n}`, '--json', 'title,baseRefName,baseRefOid,headRefOid,url,author'),
       gh<{ nameWithOwner: string }>(repo, 'repo', 'view', '--json', 'nameWithOwner'),
+      gh<{ login: string }>(repo, 'api', 'user').then((u) => u.login, () => undefined), // tokens of apps have no user
     ])
+    const isOwn = (login?: string) => !!me && login === me
     const stack = stackOf(await pages<OpenPR>(repo, `repos/${nameWithOwner}/pulls?state=open&per_page=100`), n, nameWithOwner)
     const heads = stack.length ? stack.map((p) => `pull/${p.number}/head`) : [`pull/${n}/head`]
     await repo.git('fetch', '--no-tags', '--quiet', await repo.remoteFor(nameWithOwner), ...heads, stack[0]?.base.ref ?? pr.baseRefName)
-    const pullRequest = { host: 'github', repo: nameWithOwner, number: n, url: pr.url }
+    const pullRequest = { host: 'github', repo: nameWithOwner, number: n, url: pr.url, own: isOwn(pr.author.login) }
     if (!stack.length) {
       // GitHub diffs a PR from the merge base, not from the base branch's tip.
       const base = await repo.mergeBase(pr.baseRefOid, pr.headRefOid)
@@ -85,6 +89,7 @@ const pullRequest: DiffSource = {
         base: await repo.mergeBase(p.base.sha, p.head.sha),
         head: p.head.sha,
         url: p.html_url,
+        own: isOwn(p.user?.login),
         text: p.body_text ?? '',
         html: p.body_html ?? '',
       })),

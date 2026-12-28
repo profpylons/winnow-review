@@ -61,7 +61,7 @@ export function DraftForm({ anchor, draft, notice, onCancel, onKind, onSave }: F
         <button type="button" onClick={onCancel}>
           Cancel
         </button>
-        <button type="submit" className="primary" disabled={!ready}>
+        <button type="submit" className="primary" disabled={!ready} title={ready ? undefined : `Write the ${KIND_LABEL[kind].toLowerCase()} first`}>
           {draft ? 'Save' : 'Add to review'}
         </button>
       </div>

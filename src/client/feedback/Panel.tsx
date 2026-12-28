@@ -30,11 +30,14 @@ export function FeedbackPanel({ changeSet, prs, tab: chosen, onTab, drafts, onDr
   const [conversation, setConversation] = useState<{ posts: Post[]; outdated: Thread[] }>()
   const [placements, setPlacements] = useState<Record<string, Placement | null>>({})
   const [general, setGeneral] = useState('')
-  const [verdict, setVerdict] = useState<Verdict>('comment')
+  const [chosenVerdict, setVerdict] = useState<Verdict>('comment')
+  const [submitting, setSubmitting] = useState(false)
   const [status, setStatus] = useState<{ text: string; urls?: string[] }>()
 
   const stacked = !!changeSet.stack
   const opened = prs?.[0] ?? changeSet.pullRequest?.number
+  const own = (changeSet.stack?.find((p) => p.number === opened) ?? changeSet.pullRequest)?.own
+  const verdict = own ? 'comment' : chosenVerdict
   const picked = (pr?: number) => !prs || prs.includes(pr!)
   const open = drafts.filter((d) => d.state === 'open')
   const toPost = pr ? open.filter((d) => d.kind !== 'agent') : []
@@ -62,6 +65,14 @@ export function FeedbackPanel({ changeSet, prs, tab: chosen, onTab, drafts, onDr
     return () => window.removeEventListener('keydown', onKey)
   }, [onClose])
 
+  const blocked = submitting
+    ? 'Sending your review…'
+    : unplaced.length
+      ? 'Resolve the flagged comments first'
+      : !toPost.length && verdict === 'comment'
+        ? 'Nothing to submit yet: draft a comment or write a review message'
+        : undefined
+
   const replace = (d: Draft) => onDrafts(drafts.map((x) => (x.id === d.id ? d : x)))
   const remove = (id: string) => onDrafts(drafts.filter((x) => x.id !== id))
   const setMessage = (text: string) =>
@@ -86,7 +97,8 @@ export function FeedbackPanel({ changeSet, prs, tab: chosen, onTab, drafts, onDr
   }
   const submit = async () => {
     setStatus({ text: 'Submitting…' })
-    const res = await fetch(api('/api/submit'), { method: 'POST', body: JSON.stringify({ verdict }) })
+    setSubmitting(true)
+    const res = await fetch(api('/api/submit'), { method: 'POST', body: JSON.stringify({ verdict }) }).finally(() => setSubmitting(false))
     if (res.ok) {
       const { urls } = await res.json()
       setStatus({ text: urls.length === 1 ? 'Review submitted' : `${urls.length} reviews submitted`, urls })
@@ -179,7 +191,7 @@ export function FeedbackPanel({ changeSet, prs, tab: chosen, onTab, drafts, onDr
                   <span>General note</span>
                   <textarea rows={2} value={general} onChange={(e) => setGeneral(e.currentTarget.value)} />
                 </label>
-                <button type="button" disabled={!general.trim()} onClick={addGeneral}>
+                <button type="button" disabled={!general.trim()} title={general.trim() ? undefined : 'Write a note first'} onClick={addGeneral}>
                   Add to notes
                 </button>
               </>
@@ -203,11 +215,14 @@ export function FeedbackPanel({ changeSet, prs, tab: chosen, onTab, drafts, onDr
             </label>
             <fieldset className="verdict">
               <legend className="visually-hidden">Verdict</legend>
-              {VERDICTS.map(([v, label]) => (
-                <label key={v}>
-                  <input type="radio" name="verdict" checked={verdict === v} onChange={() => setVerdict(v)} /> {label}
-                </label>
-              ))}
+              {VERDICTS.map(([v, label]) => {
+                const refused = own && v !== 'comment' ? `GitHub doesn't let you ${label.toLowerCase()}${v === 'approve' ? '' : ' on'} your own pull request` : undefined
+                return (
+                  <label key={v} title={refused}>
+                    <input type="radio" name="verdict" title={refused} disabled={!!refused} checked={verdict === v} onChange={() => setVerdict(v)} /> {label}
+                  </label>
+                )
+              })}
             </fieldset>
           </>
         )}
@@ -228,7 +243,7 @@ export function FeedbackPanel({ changeSet, prs, tab: chosen, onTab, drafts, onDr
           <button
             type="button"
             disabled={!forAgent.length}
-            title="Agent instructions, with file and line references, as a prompt to paste into your AI coding session"
+            title={forAgent.length ? 'Agent instructions, with file and line references, as a prompt to paste into your AI coding session' : pr ? 'No agent instructions to copy yet' : 'No notes to copy yet'}
             onClick={() => void copy()}
           >
             Copy AI prompt to clipboard ({forAgent.length})
@@ -239,7 +254,7 @@ export function FeedbackPanel({ changeSet, prs, tab: chosen, onTab, drafts, onDr
             </button>
           )}
           {pr && (
-            <button type="submit" className="primary" disabled={unplaced.length > 0 || (!toPost.length && verdict === 'comment')}>
+            <button type="submit" className="primary" disabled={!!blocked} title={blocked}>
               {reviews.size > 1 ? `Submit ${reviews.size} reviews` : `Submit review · ${onLines.length} to #${[...reviews][0] ?? opened}`}
             </button>
           )}

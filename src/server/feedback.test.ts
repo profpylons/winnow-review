@@ -51,6 +51,15 @@ describe('submitting a review', () => {
     expect(after.map((d) => [d.id, d.state])).toEqual([['c', 'submitted'], ['g', 'submitted'], ['a', 'open']])
   })
 
+  it('posts each draft once when submitted twice in a row', async () => {
+    const { reviewer, commits } = pullRequest({ 'a.ts': ten }, [{ 'a.ts': changed }])
+    const server = await app(reviewer)
+    await server.request('/api/drafts', put([onLine5(commits[0], 'comment', 'Spell it out?', 'c')]))
+
+    const answers = await Promise.all([1, 2].map(() => server.request('/api/submit', post({ verdict: 'comment' }))))
+    expect(await Promise.all(answers.map(async (r) => (await r.json()).urls.length))).toEqual([1, 0])
+  })
+
   it('gives the reason when GitHub refuses the review, and keeps the drafts open', async () => {
     const { dir, reviewer, commits } = pullRequest({ 'a.ts': ten }, [{ 'a.ts': changed }])
     writeFileSync(join(dir, 'refusal-7.json'), JSON.stringify({ message: 'Unprocessable Entity', errors: ['Can not request changes on your own pull request'] }))

@@ -279,6 +279,7 @@ function Details({ details, open, onToggle, onClose }: DetailsProps) {
               aria-expanded={open.has(d.id)}
               aria-label={`${open.has(d.id) ? 'Collapse' : 'Expand'} ${d.title}`}
               disabled={!d.body}
+              title={d.body ? undefined : 'No description'}
               onClick={() => onToggle(d.id)}
             >
               {open.has(d.id) ? '▾' : '▸'}
