@@ -4,9 +4,19 @@ import type { Post, Thread } from '../core/feedback.js'
 import type { DiffSource, Plugin, Repo, ReviewHost } from '../plugin.js'
 import { changeSet } from './git.js'
 
+/** When GitHub refuses a request, `gh api` puts its message on stderr but the reasons only in the response on stdout. */
+function refusal(out: string, err: string): string {
+  try {
+    const { errors } = JSON.parse(out) as { errors: (string | { message?: string })[] }
+    return `${err.trim()}: ${errors.map((x) => (typeof x === 'string' ? x : (x.message ?? JSON.stringify(x)))).join('; ')}`
+  } catch {
+    return err
+  }
+}
+
 function run(repo: Repo, args: string[], input?: string): Promise<string> {
   return new Promise((resolve, reject) => {
-    const child = execFile('gh', args, { cwd: repo.root, maxBuffer: 1 << 30 }, (e, out, err) => (e ? reject(Object.assign(e, { stderr: err })) : resolve(out)))
+    const child = execFile('gh', args, { cwd: repo.root, maxBuffer: 1 << 30 }, (e, out, err) => (e ? reject(Object.assign(e, { stderr: refusal(out, err) })) : resolve(out)))
     if (input !== undefined) child.stdin!.end(input)
   })
 }
